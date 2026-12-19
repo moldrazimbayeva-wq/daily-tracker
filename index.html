@@ -49,12 +49,12 @@ td:first-child{text-align:left;white-space:nowrap;padding-right:8px}
 .empty{color:var(--mut)}
 .card{flex-direction:row;padding:0;gap:0;overflow:hidden}.tick{width:48px;flex:none;background:none;border:0;font-size:22px;color:var(--c)}.open{flex:1;min-width:0;background:none;border:0;text-align:left;padding:12px 10px 12px 0;display:flex;flex-direction:column;gap:2px}#detail{display:none}body.det #home{display:none}body.det #detail{display:block}.sc3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 6px}.sc3>div,.sc{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-top:10px}.sc3>div{margin-top:0}.sc3 b,.sc b{display:block;font:700 22px 'Bricolage Grotesque',system-ui,sans-serif}.sc3 span,.sc span{font-size:13px;color:var(--mut)}.bars{display:flex;gap:6px;align-items:flex-end}.bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;font-size:12px;color:var(--mut)}.bar i{display:block;width:100%;background:var(--c);border-radius:6px 6px 0 0;min-height:3px}.bar b{color:var(--tx);font-weight:600}.dform{display:flex;flex-wrap:wrap;gap:8px}.dform input{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px;min-width:0}
 button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
-</style></head>
-<body><main><div id='home'>
+body.su #home{display:none}body.su #detail{display:none!important}.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.opt.sel{background:var(--ac);color:var(--on);border-color:var(--ac)}#setup input{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px;width:100%;box-sizing:border-box;margin-bottom:12px}</style></head>
+<body><main><div id='setup' hidden></div><div id='home'>
 <div class="top"><div><h1>Today</h1><div class="sub" id="date"></div></div><div class="chip" id="streak"></div></div>
 
 <section class="say">
-<textarea id="say" placeholder="Say or type what you did today. Example: I applied to 2 jobs, studied German for 40 minutes and went to the gym."></textarea>
+<textarea id="say" placeholder="Say or type what you did today. Example: I practised guitar for 30 minutes, went for a walk and called my grandmother."></textarea>
 <div id="live"></div>
 <div class="row"><button class="mic" id="mic" hidden><span id="micIc">🎙️</span><span id="micTx">Speak</span></button><button class="btn pri" id="sort">Sort into areas</button></div>
 <div id="msg"></div>
@@ -62,6 +62,7 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px sol
 </section>
 
 <h2>Areas</h2>
+<div class="sub">Tap an area to see stats. There you can rename it, change its icon or colour, move it up or down, or remove it.</div>
 <div class="grid" id="cards"></div>
 <div class="sub" id="prog" style="margin-top:8px"></div>
 <h2>Add your own area</h2>
@@ -75,6 +76,7 @@ button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px sol
 <h2>Settings and backup</h2>
 <section class='say' style='margin-top:0'><div class='sub'>AI sorting is optional. Paste your Anthropic API key to turn it on. The key stays in this browser and is only sent to Anthropic when you sort a note. Without a key, notes are sorted by keywords.</div>
 <div class='row'><input id='key' type='password' autocomplete='off' placeholder='sk-ant-…' style='flex:1;min-width:0;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)'><button class='btn' id='keyS'>Save key</button></div>
+<div class='row'><button class='btn' id='suOpen'>Add areas from suggestions</button></div>
 <div class='row'><button class='btn' id='exp'>Download backup</button><label class='btn' style='cursor:pointer'>Restore backup<input id='imp' type='file' accept='application/json' hidden></label></div>
 <div class='sub' id='setMsg' style='margin-top:8px'></div></section></div><div id='detail'></div>
 </main>
@@ -87,12 +89,13 @@ const today=()=>kd(new Date());
 let S={entries:[],ticks:{}},P=[],sample=null,dic=null,listening=false;
 try{const r=localStorage.getItem("tracker-v1");if(r)S=JSON.parse(r)}catch(e){}
 let AREAS=Array.isArray(S.areas)?S.areas:DEF.map(a=>a.slice());
+const FIRST=!Array.isArray(S.areas)&&!S.entries.length;if(FIRST)AREAS=[];
 const save=()=>{try{S.areas=AREAS;localStorage.setItem("tracker-v1",JSON.stringify(S))}catch(e){}};
 const hasE=(d,a)=>S.entries.some(e=>e.date===d&&e.area===a);
 const doneOn=(d,a)=>!!(S.ticks[d+"|"+a]||hasE(d,a));
 const opts=sel=>AREAS.map(a=>`<option value="${a[0]}"${a[0]===sel?" selected":""}>${a[1]} ${esc(a[2])}</option>`).join("");
 const HINT={job:'job search, applications, CV, interviews, networking',lang:'language study',ai:'studying AI',fit:'workout, steps, diet, body weight',soc:'friends, family, social events',brand:'social media posts, content, personal branding'};
-const mkPrompt=()=>'You sort a personal diary note into life areas. Areas: '+AREAS.map(a=>a[0]+' ('+(HINT[a[0]]||a[4]||a[2])+')').join('; ')+'. Split the note into one item per activity. Return ONLY a JSON array of objects with keys: area (the area key), text (short summary in the same language as the note), min (minutes as a number or null), kg (body weight in kg as a number or null). Note: ';
+const mkPrompt=()=>'You sort a personal diary note into life areas. Areas: '+AREAS.map(a=>a[0]+' ('+((a[5]?0:HINT[a[0]])||a[4]||a[2])+')').join('; ')+'. Split the note into one item per activity. Return ONLY a JSON array of objects with keys: area (the area key), text (short summary in the same language as the note), min (minutes as a number or null), kg (body weight in kg as a number or null). Note: ';
 const PAL=['#e11d48','#0d9488','#9333ea','#ca8a04','#4f46e5','#ea580c'];
 let tgt='say';
 document.addEventListener('focusin',e=>{if(e.target.id==='say'||e.target.id==='ar')tgt=e.target.id});
@@ -122,9 +125,11 @@ function renderD(){
  if(k==='fit'){const w=S.entries.filter(e=>e.area==='fit'&&e.kg).sort((x,y)=>x.date<y.date?-1:1);if(w.length){const f=Number(w[0].kg),l=Number(w[w.length-1].kg),df=l-f;wt=`<div class='sc'><b>${l} kg</b><span>latest weigh-in${w.length>1?', '+(df>0?'+':'')+df.toFixed(1)+' kg since '+w[0].date:''}</span></div>`}}
  const rec=S.entries.filter(e=>e.area===k).sort((x,y)=>x.date<y.date?1:-1).slice(0,10);
  const kgIn=k==='fit'?`<input id='dk' type='number' step='0.1' inputmode='decimal' placeholder='Weight kg' style='width:110px'>`:'';
- $('#detail').innerHTML=`<button class='btn' id='back'>← Back</button><h1 style='margin-top:14px'>${a[1]} ${esc(a[2])}</h1><div class='sc3'><div><b>${tw.min?fmt(tw.min):'–'}</b><span>this week</span></div><div><b>${tw.days}/7</b><span>days active</span></div><div><b>${tw.n}</b><span>entries</span></div></div><div class='sub'>Last week: ${lw.min?fmt(lw.min):'no time logged'}, ${lw.days} days active.</div>${wt}<h2>Last 7 days</h2><div class='wk'><div class='bars' style='--c:${a[3]}'>${bars}</div></div><h2>Week by week</h2><div class='wk'><table>${wk}</table></div><h2>Add details for today</h2><div class='dform'><input id='dt' placeholder='What did you do?' style='flex:1 1 100%'><input id='dm' type='number' inputmode='numeric' placeholder='Minutes' style='width:100px'>${kgIn}<button class='btn pri' id='dadd'>Add</button></div><h2>Recent</h2><ul class='log'>${rec.length?rec.map(e=>`<li><div class='t'>${esc(e.text)}<br><small>${e.date}${e.min?' · '+esc(e.min)+' min':''}${e.kg?' · '+esc(e.kg)+' kg':''}</small></div><button class='x' data-del='${e.id}' aria-label='Delete entry'>×</button></li>`).join(''):`<li class='empty'>No entries yet.</li>`}</ul><button class='btn' id='rm' style='margin-top:18px'>Remove this area</button>`;
+ $('#detail').innerHTML=`<button class='btn' id='back'>← Back</button><h1 style='margin-top:14px'>${a[1]} ${esc(a[2])}</h1><div class='sc3'><div><b>${tw.min?fmt(tw.min):'–'}</b><span>this week</span></div><div><b>${tw.days}/7</b><span>days active</span></div><div><b>${tw.n}</b><span>entries</span></div></div><div class='sub'>Last week: ${lw.min?fmt(lw.min):'no time logged'}, ${lw.days} days active.</div>${wt}<h2>Last 7 days</h2><div class='wk'><div class='bars' style='--c:${a[3]}'>${bars}</div></div><h2>Week by week</h2><div class='wk'><table>${wk}</table></div><h2>Add details for today</h2><div class='dform'><input id='dt' placeholder='What did you do?' style='flex:1 1 100%'><input id='dm' type='number' inputmode='numeric' placeholder='Minutes' style='width:100px'>${kgIn}<button class='btn pri' id='dadd'>Add</button></div><h2>Recent</h2><ul class='log'>${rec.length?rec.map(e=>`<li><div class='t'>${esc(e.text)}<br><small>${e.date}${e.min?' · '+esc(e.min)+' min':''}${e.kg?' · '+esc(e.kg)+' kg':''}</small></div><button class='x' data-del='${e.id}' aria-label='Delete entry'>×</button></li>`).join(''):`<li class='empty'>No entries yet.</li>`}</ul><h2>Edit this area</h2><div class='dform'><input id='ei' value='${esc(a[1])}' maxlength='8' style='width:64px;text-align:center' aria-label='Icon'><input id='en' value='${esc(a[2])}' maxlength='40' style='flex:1' aria-label='Name'><input id='ec' type='color' value='${/^#[0-9a-f]{6}$/i.test(a[3])?a[3]:"#2563eb"}' style='width:54px;padding:2px' aria-label='Colour'><button class='btn pri' id='esv'>Save</button></div><div class='row' style='margin-top:10px'><button class='btn' id='mup'>↑ Higher priority</button><button class='btn' id='mdn'>↓ Lower priority</button></div><button class='btn' id='rm' style='margin-top:18px'>Remove this area</button>`;
 }
 $('#detail').addEventListener('click',e=>{
+ if(e.target.id==='esv'){const a=AREAS.find(x=>x[0]===openK),n=$('#en').value.trim();if(!a||!n)return;a[1]=$('#ei').value.trim().replace(/[<>&"']/g,'').slice(0,8)||'⭐';if(n!==a[2]){a[5]=1;a[4]=n}a[2]=n.slice(0,40);a[3]=$('#ec').value;save();render();return}
+ if(e.target.id==='mup'||e.target.id==='mdn'){const i=AREAS.findIndex(x=>x[0]===openK),j=i+(e.target.id==='mup'?-1:1);if(i<0||j<0||j>=AREAS.length)return;[AREAS[i],AREAS[j]]=[AREAS[j],AREAS[i]];save();render();return}
  if(e.target.id==='back'){openK=null;document.body.classList.remove('det');render();return}
  if(e.target.id==='rm'){if(e.target.dataset.s){AREAS=AREAS.filter(x=>x[0]!==openK);openK=null;document.body.classList.remove('det');save();render()}else{e.target.dataset.s='1';e.target.textContent='Tap again to remove (past entries stay saved)'}return}
  const del=e.target.closest('[data-del]');if(del){S.entries=S.entries.filter(x=>String(x.id)!==del.dataset.del);save();render();return}
@@ -171,7 +176,7 @@ const KW={job:'job apply applied application applications cv resume interview re
 function kwSort(txt){
  const parts=txt.split(/(?:\.(?=\s|$)|,(?=\s|$)|;|\n)+|\band\b/i).map(x=>x.trim()).filter(Boolean);
  return (parts.length?parts:[txt]).map(p=>{const lo=p.toLowerCase(),ws=new Set(lo.split(/[^\p{L}\p{N}]+/u));let best=null,bs=0;
-  AREAS.forEach(a=>{const w=(KW[a[0]]||(a[2]+' '+(a[4]||''))).toLowerCase().split(/\s+/).filter(x=>x.length>1);const sc=w.filter(x=>ws.has(x)).length;if(sc>bs){bs=sc;best=a[0]}});
+  AREAS.forEach(a=>{const w=((a[5]?0:KW[a[0]])||(a[2]+' '+(a[4]||''))).toLowerCase().split(/\s+/).filter(x=>x.length>1);const sc=w.filter(x=>ws.has(x)).length;if(sc>bs){bs=sc;best=a[0]}});
   const m=lo.match(/(\d+(?:[.,]\d+)?)\s*(h|hr|hrs|hour|hours|min|mins|minutes)\b/);let min=null;
   if(m){const v=parseFloat(m[1].replace(',','.'));min=Math.round(/^h/.test(m[2])?v*60:v)}
   const k=lo.match(/(\d+(?:[.,]\d+)?)\s*kg/);
@@ -196,5 +201,19 @@ $('#keyS').addEventListener('click',()=>{const v=$('#key').value.trim();try{if(v
 $('#exp').addEventListener('click',()=>{const b=new Blob([JSON.stringify(S)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='tracker-backup-'+today()+'.json';a.click()});
 $('#imp').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.entries))throw 0;S=d;S.ticks=S.ticks||{};AREAS=Array.isArray(S.areas)?S.areas:DEF.map(a=>a.slice());save();render();$('#setMsg').textContent='Backup restored.'}catch(x){$('#setMsg').textContent='That file is not a valid backup.'}e.target.value=''});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+const SUG=[["💼","Job search","#2563eb","job search, applications, CV, interviews"],["🗣️","Language learning","#d97706","language study, vocabulary, grammar, lessons"],["📚","Study","#7c3aed","studying, courses, homework, exams"],["🏃","Fitness","#16a34a","workout, gym, run, walk, steps, body weight"],["🎨","Drawing","#e11d48","drawing, sketching, painting, art"],["🎸","Music practice","#ca8a04","playing an instrument, singing, music practice"],["📖","Reading","#0d9488","reading books, articles"],["✍️","Writing","#4f46e5","writing, journal, blog, stories"],["🧘","Meditation","#0891b2","meditation, breathing, yoga, mindfulness"],["👥","Family and friends","#db2777","friends, family, calls, social events"],["💰","Money","#ea580c","budget, savings, bills, spending"],["🏠","Home and chores","#9333ea","cleaning, cooking, home tasks"]];
+let pick=new Set();
+function showSetup(){const el=$('#setup');pick=new Set();el.hidden=false;document.body.classList.add('su');
+ el.innerHTML=`<h1>${AREAS.length?'Add areas':'Welcome 👋'}</h1><div class='sub'>Choose what you want to focus on. You can rename, reorder, add or remove areas at any time.</div><div class='chips'>${SUG.map((x,i)=>`<button class='btn opt' data-i='${i}'>${x[0]} ${x[1]}</button>`).join('')}</div><input id='suc' maxlength='40' placeholder='Something else? For example: learning guitar'><div class='row'><button class='btn pri' id='suGo'>${AREAS.length?'Add':'Start'}</button>${AREAS.length?"<button class='btn' id='suX'>Cancel</button>":''}</div><div id='suM' class='sub' style='margin-top:8px'></div>`}
+function closeSetup(){$('#setup').hidden=true;document.body.classList.remove('su');render()}
+$('#setup').addEventListener('click',e=>{const o=e.target.closest('.opt');if(o){const i=+o.dataset.i;pick.has(i)?pick.delete(i):pick.add(i);o.classList.toggle('sel');return}
+ if(e.target.id==='suX'){closeSetup();return}
+ if(e.target.id==='suGo'){const c=$('#suc').value.trim();if(!pick.size&&!c){$('#suM').textContent='Pick at least one area or type your own.';return}
+  const add=(ic,nm,col,ds)=>{if(AREAS.some(a=>a[2].toLowerCase()===nm.toLowerCase()))return;AREAS.push(['a'+Date.now().toString(36)+Math.floor(Math.random()*999),ic,nm,col,ds,1])};
+  [...pick].sort((a,b)=>a-b).forEach(i=>add(SUG[i][0],SUG[i][1],SUG[i][2],SUG[i][3]));
+  if(c)add('⭐',c.slice(0,40),PAL[AREAS.length%PAL.length],c);
+  save();closeSetup()}});
+$('#suOpen').addEventListener('click',showSetup);
+if(FIRST)showSetup();
 render();
 </script></body></html>
