@@ -57,6 +57,7 @@ body.su #home{display:none}body.su #detail{display:none!important}.chips{display
 <textarea id="say" placeholder="Say or type what you did today. Example: I practised guitar for 30 minutes, went for a walk and called my grandmother."></textarea>
 <div id="live"></div>
 <div class="row"><button class="mic" id="mic" hidden><span id="micIc">🎙️</span><span id="micTx">Speak</span></button><button class="btn pri" id="sort">Sort into areas</button></div>
+<div class="sub" id="modeB" style="margin-top:6px"></div>
 <div id="msg"></div>
 <div id="props"></div>
 </section>
@@ -76,9 +77,10 @@ body.su #home{display:none}body.su #detail{display:none!important}.chips{display
 <h2>Settings and backup</h2>
 <section class='say' style='margin-top:0'><div class='sub'>AI sorting is optional. Paste your Anthropic API key to turn it on. The key stays in this browser and is only sent to Anthropic when you sort a note. Without a key, notes are sorted by keywords.</div>
 <div class='row'><input id='key' type='password' autocomplete='off' placeholder='sk-ant-…' style='flex:1;min-width:0;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)'><button class='btn' id='keyS'>Save key</button></div>
+<div class='row'><label class='sub' for='vl'>Voice language</label><select id='vl' style='font:inherit;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)'><option value=''>Phone default</option><option value='en-US'>English</option><option value='ru-RU'>Русский</option><option value='de-DE'>Deutsch</option><option value='it-IT'>Italiano</option><option value='es-ES'>Español</option><option value='fr-FR'>Français</option></select></div>
 <div class='row'><button class='btn' id='suOpen'>Add areas from suggestions</button></div>
 <div class='row'><button class='btn' id='exp'>Download backup</button><label class='btn' style='cursor:pointer'>Restore backup<input id='imp' type='file' accept='application/json' hidden></label></div>
-<div class='sub' id='setMsg' style='margin-top:8px'></div></section></div><div id='detail'></div>
+<div class='sub' id='bkInfo' style='margin-top:8px'></div><div class='sub' id='setMsg' style='margin-top:8px'></div></section></div><div id='detail'></div>
 </main>
 <script>
 const DEF=[["job","💼","Job search","#2563eb"],["lang","🗣️","Language","#d97706"],["ai","🤖","AI study","#7c3aed"],["fit","🏃","Fitness and weight","#16a34a"],["soc","👥","Social life","#db2777"],["brand","📣","Social media and branding","#0891b2"]];
@@ -86,11 +88,11 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const kd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const today=()=>kd(new Date());
-let S={entries:[],ticks:{}},P=[],sample=null,dic=null,listening=false;
+const LOC='en-GB';let lastIds=new Set();let S={entries:[],ticks:{}},P=[],sample=null,dic=null,listening=false;
 try{const r=localStorage.getItem("tracker-v1");if(r)S=JSON.parse(r)}catch(e){}
 let AREAS=Array.isArray(S.areas)?S.areas:DEF.map(a=>a.slice());
 const FIRST=!Array.isArray(S.areas)&&!S.entries.length;if(FIRST)AREAS=[];
-const save=()=>{try{S.areas=AREAS;localStorage.setItem("tracker-v1",JSON.stringify(S))}catch(e){}};
+const save=()=>{try{S.areas=AREAS;S.schemaVersion=2;localStorage.setItem("tracker-v1",JSON.stringify(S))}catch(e){}};
 const hasE=(d,a)=>S.entries.some(e=>e.date===d&&e.area===a);
 const doneOn=(d,a)=>!!(S.ticks[d+"|"+a]||hasE(d,a));
 const opts=sel=>AREAS.map(a=>`<option value="${a[0]}"${a[0]===sel?" selected":""}>${a[1]} ${esc(a[2])}</option>`).join("");
@@ -119,16 +121,16 @@ function renderD(){
  const tw=stats(k,kd(m0),t),lw=stats(k,kd(addD(m0,-7)),kd(addD(m0,-1)));
  const days=[0,1,2,3,4,5,6].map(i=>addD(new Date(),i-6)),per=days.map(d=>stats(k,kd(d),kd(d)));
  const useMin=per.some(p=>p.min),vals=per.map(p=>useMin?p.min:p.n),mx=Math.max(1,...vals);
- const bars=days.map((d,i)=>`<div class='bar'><b>${vals[i]?(useMin?fmt(vals[i]):vals[i]):''}</b><i style='height:${Math.round(vals[i]/mx*70)}px'></i><span>${d.toLocaleDateString(undefined,{weekday:'narrow'})}</span></div>`).join('');
- const wk=[0,1,2,3].map(i=>{const s=addD(m0,-7*i),r=stats(k,kd(s),kd(addD(s,6)));return `<tr><td>${i?s.toLocaleDateString(undefined,{day:'numeric',month:'short'}):'This week'}</td><td>${r.min?fmt(r.min):'–'}</td><td>${r.days}/7 days</td><td>${r.n} logged</td></tr>`}).join('');
+ const bars=days.map((d,i)=>`<div class='bar'><b>${vals[i]?(useMin?fmt(vals[i]):vals[i]):''}</b><i style='height:${Math.round(vals[i]/mx*70)}px'></i><span>${d.toLocaleDateString(LOC,{weekday:'narrow'})}</span></div>`).join('');
+ const wk=[0,1,2,3].map(i=>{const s=addD(m0,-7*i),r=stats(k,kd(s),kd(addD(s,6)));return `<tr><td>${i?s.toLocaleDateString(LOC,{day:'numeric',month:'short'}):'This week'}</td><td>${r.min?fmt(r.min):'–'}</td><td>${r.days}/7 days</td><td>${r.n} logged</td></tr>`}).join('');
  let wt='';
  if(k==='fit'){const w=S.entries.filter(e=>e.area==='fit'&&e.kg).sort((x,y)=>x.date<y.date?-1:1);if(w.length){const f=Number(w[0].kg),l=Number(w[w.length-1].kg),df=l-f;wt=`<div class='sc'><b>${l} kg</b><span>latest weigh-in${w.length>1?', '+(df>0?'+':'')+df.toFixed(1)+' kg since '+w[0].date:''}</span></div>`}}
  const rec=S.entries.filter(e=>e.area===k).sort((x,y)=>x.date<y.date?1:-1).slice(0,10);
  const kgIn=k==='fit'?`<input id='dk' type='number' step='0.1' inputmode='decimal' placeholder='Weight kg' style='width:110px'>`:'';
- $('#detail').innerHTML=`<button class='btn' id='back'>← Back</button><h1 style='margin-top:14px'>${a[1]} ${esc(a[2])}</h1><div class='sc3'><div><b>${tw.min?fmt(tw.min):'–'}</b><span>this week</span></div><div><b>${tw.days}/7</b><span>days active</span></div><div><b>${tw.n}</b><span>entries</span></div></div><div class='sub'>Last week: ${lw.min?fmt(lw.min):'no time logged'}, ${lw.days} days active.</div>${wt}<h2>Last 7 days</h2><div class='wk'><div class='bars' style='--c:${a[3]}'>${bars}</div></div><h2>Week by week</h2><div class='wk'><table>${wk}</table></div><h2>Add details for today</h2><div class='dform'><input id='dt' placeholder='What did you do?' style='flex:1 1 100%'><input id='dm' type='number' inputmode='numeric' placeholder='Minutes' style='width:100px'>${kgIn}<button class='btn pri' id='dadd'>Add</button></div><h2>Recent</h2><ul class='log'>${rec.length?rec.map(e=>`<li><div class='t'>${esc(e.text)}<br><small>${e.date}${e.min?' · '+esc(e.min)+' min':''}${e.kg?' · '+esc(e.kg)+' kg':''}</small></div><button class='x' data-del='${e.id}' aria-label='Delete entry'>×</button></li>`).join(''):`<li class='empty'>No entries yet.</li>`}</ul><h2>Edit this area</h2><div class='dform'><input id='ei' value='${esc(a[1])}' maxlength='8' style='width:64px;text-align:center' aria-label='Icon'><input id='en' value='${esc(a[2])}' maxlength='40' style='flex:1' aria-label='Name'><input id='ec' type='color' value='${/^#[0-9a-f]{6}$/i.test(a[3])?a[3]:"#2563eb"}' style='width:54px;padding:2px' aria-label='Colour'><button class='btn pri' id='esv'>Save</button></div><div class='row' style='margin-top:10px'><button class='btn' id='mup'>↑ Higher priority</button><button class='btn' id='mdn'>↓ Lower priority</button></div><button class='btn' id='rm' style='margin-top:18px'>Remove this area</button>`;
+ $('#detail').innerHTML=`<button class='btn' id='back'>← Back</button><h1 style='margin-top:14px'>${a[1]} ${esc(a[2])}</h1><div class='sc3'><div><b>${tw.min?fmt(tw.min):'–'}</b><span>this week</span></div><div><b>${tw.days}/7</b><span>days active</span></div><div><b>${tw.n}</b><span>entries</span></div></div><div class='sub'>Last week: ${lw.min?fmt(lw.min):'no time logged'}, ${lw.days} days active.</div>${wt}<h2>Last 7 days</h2><div class='wk'><div class='bars' style='--c:${a[3]}'>${bars}</div></div><h2>Week by week</h2><div class='wk'><table>${wk}</table></div><h2>Add details for today</h2><div class='dform'><input id='dt' placeholder='What did you do?' style='flex:1 1 100%'><input id='dm' type='number' inputmode='numeric' placeholder='Minutes' style='width:100px'>${kgIn}<button class='btn pri' id='dadd'>Add</button></div><h2>Recent</h2><ul class='log'>${rec.length?rec.map(e=>`<li><div class='t'>${esc(e.text)}<br><small>${e.date}${e.min?' · '+esc(e.min)+' min':''}${e.kg?' · '+esc(e.kg)+' kg':''}</small></div><button class='x' data-del='${e.id}' aria-label='Delete entry'>×</button></li>`).join(''):`<li class='empty'>No entries yet.</li>`}</ul><h2>Edit this area</h2><div class='dform'><input id='ei' value='${esc(a[1])}' maxlength='8' style='width:64px;text-align:center' aria-label='Icon'><input id='en' value='${esc(a[2])}' maxlength='40' style='flex:1' aria-label='Name'><input id='ec' type='color' value='${/^#[0-9a-f]{6}$/i.test(a[3])?a[3]:"#2563eb"}' style='width:54px;padding:2px' aria-label='Colour'><input id='et' type='number' min='0' max='7' value='${a[6]||0}' style='width:76px' aria-label='Goal days per week' title='Goal: days per week (0 = none)'><button class='btn pri' id='esv'>Save</button></div><div class='sub'>Goal days per week (0 = no goal). Missing a day then won't break your plan.</div><div class='row' style='margin-top:10px'><button class='btn' id='mup'>↑ Higher priority</button><button class='btn' id='mdn'>↓ Lower priority</button></div><button class='btn' id='rm' style='margin-top:18px'>Remove this area</button>`;
 }
 $('#detail').addEventListener('click',e=>{
- if(e.target.id==='esv'){const a=AREAS.find(x=>x[0]===openK),n=$('#en').value.trim();if(!a||!n)return;a[1]=$('#ei').value.trim().replace(/[<>&"']/g,'').slice(0,8)||'⭐';if(n!==a[2]){a[5]=1;a[4]=n}a[2]=n.slice(0,40);a[3]=$('#ec').value;save();render();return}
+ if(e.target.id==='esv'){const a=AREAS.find(x=>x[0]===openK),n=$('#en').value.trim();if(!a||!n)return;a[1]=$('#ei').value.trim().replace(/[<>&"']/g,'').slice(0,8)||'⭐';if(n!==a[2]){a[5]=1;a[4]=n}a[2]=n.slice(0,40);a[3]=$('#ec').value;a[6]=Math.max(0,Math.min(7,parseInt($('#et').value)||0));save();render();return}
  if(e.target.id==='mup'||e.target.id==='mdn'){const i=AREAS.findIndex(x=>x[0]===openK),j=i+(e.target.id==='mup'?-1:1);if(i<0||j<0||j>=AREAS.length)return;[AREAS[i],AREAS[j]]=[AREAS[j],AREAS[i]];save();render();return}
  if(e.target.id==='back'){openK=null;document.body.classList.remove('det');render();return}
  if(e.target.id==='rm'){if(e.target.dataset.s){AREAS=AREAS.filter(x=>x[0]!==openK);openK=null;document.body.classList.remove('det');save();render()}else{e.target.dataset.s='1';e.target.textContent='Tap again to remove (past entries stay saved)'}return}
@@ -137,13 +139,14 @@ $('#detail').addEventListener('click',e=>{
 function streak(){let n=0,d=new Date();if(!AREAS.some(a=>doneOn(kd(d),a[0])))d.setDate(d.getDate()-1);while(AREAS.some(a=>doneOn(kd(d),a[0]))){n++;d.setDate(d.getDate()-1)}return n}
 function render(){if(openK)renderD();
  const t=today();
- $("#date").textContent=new Date().toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long"});
+ if(AREAS.length>1)$('#say').placeholder='Say or type what you did today. Example: 1 hour of '+AREAS[0][2].toLowerCase()+' and 30 minutes of '+AREAS[1][2].toLowerCase()+'.'+(SR?'':' Tip: use the microphone on your keyboard to dictate.');
+ $("#date").textContent=new Date().toLocaleDateString(LOC,{weekday:"long",day:"numeric",month:"long"});
  $("#streak").textContent=streak()+"-day streak";
  $("#prog").textContent=AREAS.filter(a=>doneOn(t,a[0])).length+" of "+AREAS.length+" areas done today";
- $("#cards").innerHTML=AREAS.map(([k,i,l,c])=>{const d=doneOn(t,k),n=S.entries.filter(e=>e.date===t&&e.area===k).length;
-  return `<div class='card${d?' done':''}' style='--c:${c}'><button class='tick' data-tick='${k}' aria-label='Mark done'>${d?'✓':'○'}</button><button class='open' data-open='${k}'><span class='nm'>${i} ${esc(l)}</span><span class='st'>${d?(n?n+' logged':'Done today'):'Tap for stats'} · ${wkTxt(k)}</span></button></div>`}).join("");
+ $("#cards").innerHTML=AREAS.map(([k,i,l,c,_d,_f,g])=>{const d=doneOn(t,k),n=S.entries.filter(e=>e.date===t&&e.area===k).length;
+  return `<div class='card${d?' done':''}' style='--c:${c}'><button class='tick' data-tick='${k}' aria-label='Mark done'>${d?'✓':'○'}</button><button class='open' data-open='${k}'><span class='nm'>${i} ${esc(l)}</span><span class='st'>${d?(n?n+' logged':'Done today'):'Tap for stats'} · ${wkTxt(k)}${g?' · goal '+stats(k,kd(mon(new Date())),today()).days+'/'+g+' days':''}</span></button></div>`}).join("");
  const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return d});
- $("#week").innerHTML="<table><tr><th></th>"+days.map(d=>`<th>${d.toLocaleDateString(undefined,{weekday:"narrow"})}</th>`).join("")+"<th>7d</th></tr>"+
+ $("#week").innerHTML="<table><tr><th></th>"+days.map(d=>`<th title="${d.toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long'})}">${d.toLocaleDateString(LOC,{weekday:'narrow'})}<br><small>${d.getDate()}</small></th>`).join("")+"<th>7d</th></tr>"+
   AREAS.map(([k,i,l,c])=>`<tr style="--c:${c}"><td>${i}</td>${days.map(d=>`<td><span class="dot${doneOn(kd(d),k)?" y":""}"></span></td>`).join("")}<td>${wkShort(k)}</td></tr>`).join("")+"</table>";
  const es=S.entries.filter(e=>e.date===t&&AREAS.some(a=>a[0]===e.area));
  $("#log").innerHTML=es.length?es.map(e=>{const a=AREAS.find(x=>x[0]===e.area)||AREAS[0];
@@ -159,8 +162,9 @@ $("#log").addEventListener("click",e=>{const b=e.target.closest("[data-del]");if
 $("#props").addEventListener("input",e=>{const r=e.target.closest(".prop");if(r)P[+r.dataset.i][e.target.dataset.f]=e.target.value});
 $("#props").addEventListener("click",e=>{
  if(e.target.id==="no"){P=[];renderP();return}
- if(e.target.id==="add"){const t=today();P.forEach(p=>{if(p.text.trim())S.entries.push({id:Date.now()+Math.random(),date:t,area:p.area,text:p.text.trim(),min:p.min||null,kg:p.kg||null})});
-  P=[];save();renderP();$("#say").value="";$("#msg").textContent="Saved.";render()}});
+ if(e.target.id==="add"){const t=today();lastIds=new Set();P.forEach(p=>{if(p.text.trim()){const id=Date.now()+Math.random();lastIds.add(id);S.entries.push({id,date:t,area:p.area,text:p.text.trim(),min:p.min||null,kg:p.kg||null})}});
+  P=[];save();renderP();$("#say").value="";$("#msg").innerHTML=lastIds.size?'Saved. <button class="btn" id="undo" style="padding:4px 12px">Undo</button>':'Nothing to save.';render()}});
+$('#msg').addEventListener('click',e=>{if(e.target.id==='undo'){S.entries=S.entries.filter(x=>!lastIds.has(x.id));lastIds=new Set();save();$('#msg').textContent='Undone.';render()}});
 const PROMPT='You sort a personal diary note into life areas. Areas: job (job search, applications, CV, interviews, networking), lang (language study), ai (studying AI), fit (workout, steps, diet, body weight), soc (friends, family, social events), brand (social media posts, content, personal branding). Split the note into one item per activity. Return ONLY a JSON array of objects {"area":key,"text":short summary in the same language as the note,"min":minutes or null,"kg":body weight in kg or null}. Note: ';
 $("#sort").addEventListener("click",async()=>{
  const txt=$("#say").value.trim();if(!txt)return;if(!AREAS.length){$("#msg").textContent="Add an area first.";return}
@@ -172,15 +176,18 @@ $("#sort").addEventListener("click",async()=>{
  else{items=kwSort(txt);$("#msg").textContent="Couldn’t sort automatically. Pick the area yourself."}
  P=items.map(i=>({area:i.area,text:String(i.text),min:i.min||null,kg:i.kg||null}));renderP()});
 $("#mic").addEventListener("click",()=>{if(!dic)return;(listening?dic.stop():dic.start()).catch(()=>{$("#msg").textContent="Microphone not allowed. You can type instead."})});
+const stm=x=>x.length>5?x.slice(0,5):x;
 const KW={job:'job apply applied application applications cv resume interview recruiter hiring vacancy',lang:'german english italian spanish french russian language vocabulary grammar duolingo lesson',ai:'ai llm gpt claude machine learning prompt neural course model python',fit:'gym weigh weighed workout run ran running walk walked steps yoga swim swimming cardio diet weight exercise training',soc:'friend friends family met dinner party coffee call phone meetup birthday',brand:'post posted instagram tiktok youtube content video reel story linkedin blog brand'};
 function kwSort(txt){
- const parts=txt.split(/(?:\.(?=\s|$)|,(?=\s|$)|;|\n)+|\band\b/i).map(x=>x.trim()).filter(Boolean);
- return (parts.length?parts:[txt]).map(p=>{const lo=p.toLowerCase(),ws=new Set(lo.split(/[^\p{L}\p{N}]+/u));let best=null,bs=0;
-  AREAS.forEach(a=>{const w=((a[5]?0:KW[a[0]])||(a[2]+' '+(a[4]||''))).toLowerCase().split(/\s+/).filter(x=>x.length>1);const sc=w.filter(x=>ws.has(x)).length;if(sc>bs){bs=sc;best=a[0]}});
-  const m=lo.match(/(\d+(?:[.,]\d+)?)\s*(h|hr|hrs|hour|hours|min|mins|minutes)\b/);let min=null;
-  if(m){const v=parseFloat(m[1].replace(',','.'));min=Math.round(/^h/.test(m[2])?v*60:v)}
+ const parts=txt.split(/(?:\.(?=\s|$)|,(?=\s|$)|;|\n)+|\band\b|\s+и\s+/i).map(x=>x.trim()).filter(Boolean);
+ return (parts.length?parts:[txt]).map(p=>{const lo=p.toLowerCase(),ws=new Set(lo.split(/[^\p{L}\p{N}]+/u)),wsS=new Set([...ws].map(stm));let best=null,bs=0;
+  AREAS.forEach(a=>{const w=((a[5]?0:KW[a[0]])||(a[2]+' '+(a[4]||''))).toLowerCase().split(/\s+/).filter(x=>x.length>1);const sc=w.filter(x=>ws.has(x)||wsS.has(stm(x))).length;if(sc>bs){bs=sc;best=a[0]}});
+  const m=lo.match(/(\d+(?:[.,]\d+)?)\s*(hours|hour|hrs|hr|h|minutes|mins|min|часов|часа|час|ч|минуты|минут|мин)(?![\p{L}])/u);let min=null;
+  if(m){const v=parseFloat(m[1].replace(',','.'));min=Math.round(/^(h|ч)/.test(m[2])?v*60:v)}
+  if(min==null){if(/полчаса|half an hour/.test(lo))min=30;else if(/(^|[^\p{L}])(час|an hour|one hour)(?![\p{L}])/u.test(lo))min=60}
   const k=lo.match(/(\d+(?:[.,]\d+)?)\s*kg/);
   return{area:best||(k&&AREAS.some(a=>a[0]==='fit')?'fit':(AREAS[0]||[])[0]),text:p,min:min,kg:k?parseFloat(k[1].replace(',','.')):null}})}
+const modeUp=()=>{let k=null;try{k=localStorage.getItem('tracker-key')}catch(e){}$('#modeB').textContent=k?'AI sorting is on.':'Keyword sorting is on. Add an API key in Settings for smarter AI sorting.'};
 sample={json:async(p)=>{let key=null;try{key=localStorage.getItem('tracker-key')}catch(e){}
  if(!key)return null;
  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:800,messages:[{role:'user',content:p}]})});
@@ -188,18 +195,22 @@ sample={json:async(p)=>{let key=null;try{key=localStorage.getItem('tracker-key')
  const d=await r.json();
  return JSON.parse((d.content||[]).map(c=>c.text||'').join('').replace(/```json|```/g,'').trim())}};
 const setL=v=>{listening=v;$('#mic').classList.toggle('on',v);$('#micTx').textContent=v?'Stop':'Speak';$('#micIc').textContent=v?'\u23f9\ufe0f':'\ud83c\udf99\ufe0f'};
+const vl=()=>{let v=null;try{v=localStorage.getItem('tracker-lang')}catch(e){}return v||navigator.language||'en-US'};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(SR){const rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||'en-US';
+if(SR){const rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang=vl();
  rec.onresult=ev=>{let fin='',part='';for(let i=ev.resultIndex;i<ev.results.length;i++){const r=ev.results[i];if(r.isFinal)fin+=r[0].transcript;else part+=r[0].transcript}
   if(fin){const t=$('#'+tgt);t.value=(t.value?t.value+' ':'')+fin.trim()}$('#live').textContent=part};
  rec.onstart=()=>setL(true);rec.onend=()=>{setL(false);$('#live').textContent=''};
  rec.onerror=()=>{$('#msg').textContent='Microphone not available or not allowed. You can type instead.'};
- dic={start:async()=>rec.start(),stop:async()=>rec.stop()};$('#mic').hidden=false}
+ dic={start:async()=>{rec.lang=vl();rec.start()},stop:async()=>rec.stop()};$('#mic').hidden=false}
 else $('#say').placeholder+=' Tip: use the microphone on your keyboard to dictate.';
 try{if(localStorage.getItem('tracker-key'))$('#key').placeholder='Key saved. Paste a new one to replace it.'}catch(e){}
+$('#keyS').addEventListener('click',()=>setTimeout(modeUp,0));
 $('#keyS').addEventListener('click',()=>{const v=$('#key').value.trim();try{if(v)localStorage.setItem('tracker-key',v);else localStorage.removeItem('tracker-key');$('#setMsg').textContent=v?'Key saved.':'Key removed.'}catch(e){$('#setMsg').textContent='Could not save in this browser.'}$('#key').value=''});
-$('#exp').addEventListener('click',()=>{const b=new Blob([JSON.stringify(S)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='tracker-backup-'+today()+'.json';a.click()});
-$('#imp').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.entries))throw 0;S=d;S.ticks=S.ticks||{};AREAS=Array.isArray(S.areas)?S.areas:DEF.map(a=>a.slice());save();render();$('#setMsg').textContent='Backup restored.'}catch(x){$('#setMsg').textContent='That file is not a valid backup.'}e.target.value=''});
+$('#exp').addEventListener('click',()=>{const b=new Blob([JSON.stringify({...S,schemaVersion:2,exportedAt:new Date().toISOString()})],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='tracker-backup-'+today()+'.json';a.click();try{localStorage.setItem('tracker-lastbackup',new Date().toISOString())}catch(x){}bkUp()});
+const bkUp=()=>{let b=null;try{b=localStorage.getItem('tracker-lastbackup')}catch(e){}$('#bkInfo').textContent=S.entries.length+' entries saved on this phone. '+(b?'Last backup: '+b.slice(0,10)+'.':'No backup yet. Tap Download backup now and then.')};
+bkUp();
+$('#imp').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.entries))throw 0;if(!confirm('Replace your current data ('+S.entries.length+' entries) with this backup ('+d.entries.length+' entries'+(d.exportedAt?', saved '+d.exportedAt.slice(0,10):'')+')?')){e.target.value='';return}S=d;S.ticks=S.ticks||{};AREAS=Array.isArray(S.areas)?S.areas:DEF.map(a=>a.slice());save();render();$('#setMsg').textContent='Backup restored.';bkUp()}catch(x){$('#setMsg').textContent='That file is not a valid backup.'}e.target.value=''});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 const SUG=[["💼","Job search","#2563eb","job search, applications, CV, interviews"],["🗣️","Language learning","#d97706","language study, vocabulary, grammar, lessons"],["📚","Study","#7c3aed","studying, courses, homework, exams"],["🏃","Fitness","#16a34a","workout, gym, run, walk, steps, body weight"],["🎨","Drawing","#e11d48","drawing, sketching, painting, art"],["🎸","Music practice","#ca8a04","playing an instrument, singing, music practice"],["📖","Reading","#0d9488","reading books, articles"],["✍️","Writing","#4f46e5","writing, journal, blog, stories"],["🧘","Meditation","#0891b2","meditation, breathing, yoga, mindfulness"],["👥","Family and friends","#db2777","friends, family, calls, social events"],["💰","Money","#ea580c","budget, savings, bills, spending"],["🏠","Home and chores","#9333ea","cleaning, cooking, home tasks"]];
 let pick=new Set();
@@ -214,6 +225,9 @@ $('#setup').addEventListener('click',e=>{const o=e.target.closest('.opt');if(o){
   if(c)add('⭐',c.slice(0,40),PAL[AREAS.length%PAL.length],c);
   save();closeSetup()}});
 $('#suOpen').addEventListener('click',showSetup);
+try{$('#vl').value=localStorage.getItem('tracker-lang')||''}catch(e){}
+$('#vl').addEventListener('change',e=>{try{e.target.value?localStorage.setItem('tracker-lang',e.target.value):localStorage.removeItem('tracker-lang')}catch(x){}});
+modeUp();
 if(FIRST)showSetup();
 render();
 </script></body></html>
