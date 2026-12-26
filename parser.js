@@ -1,0 +1,937 @@
+/**
+ * Smart voice-transcript parser, categorizer, and self-correction engine.
+ * Works both locally (zero dependencies) and with Anthropic Claude API when a key is provided.
+ */
+
+export const INBOX_ID = '__inbox__';
+export const DEFAULT_AI_MODEL = 'claude-haiku-4-5-20251001';
+
+// Contextual synonym bank: ONLY activated when a user's custom area name/description
+// already contains one of the anchor terms. Never creates or pre-populates areas.
+const SYNONYM_GROUPS = [
+  ['fitness', 'workout', 'workouts', 'gym', 'exercise', 'training', 'cardio', 'run', 'ran', 'running', 'jog', 'jogging', 'walk', 'walked', 'walking', 'steps', 'yoga', 'pilates', 'swim', 'swimming', 'cycling', 'bike', 'biking', 'lift', 'lifting', 'weights', 'stretch', 'stretching', 'hiit', 'sport', 'sports', 'weight', 'weigh', 'weighed', 'diet', 'calories', 'health', 'healthier', 'фитнес', 'тренировка', 'зал', 'бег', 'пробежка', 'ходьба', 'йога', 'спорт', 'вес'],
+  ['study', 'studying', 'studied', 'learn', 'learning', 'learned', 'course', 'courses', 'class', 'classes', 'lecture', 'lectures', 'homework', 'assignment', 'exam', 'exams', 'quiz', 'revision', 'revise', 'flashcards', 'tutorial', 'research', 'textbook', 'notes', 'language', 'vocabulary', 'grammar', 'duolingo', 'lesson', 'lessons', 'ai', 'coding', 'programming', 'учеба', 'учёба', 'учил', 'учила', 'курс', 'лекция', 'экзамен', 'домашка', 'урок'],
+  ['work', 'working', 'worked', 'job', 'office', 'meeting', 'meetings', 'email', 'emails', 'client', 'clients', 'project', 'projects', 'report', 'reports', 'presentation', 'slides', 'deadline', 'sprint', 'standup', 'slack', 'coding', 'code', 'review', 'interview', 'resume', 'cv', 'application', 'applications', 'networking', 'freelance', 'business', 'работа', 'работал', 'работала', 'встреча', 'созвон', 'проект', 'письма', 'отчет', 'отчёт'],
+  ['personal', 'life', 'family', 'friend', 'friends', 'mom', 'dad', 'parents', 'partner', 'kids', 'call', 'called', 'dinner', 'lunch', 'coffee', 'party', 'birthday', 'social', 'errands', 'chores', 'cleaning', 'clean', 'cleaned', 'cooking', 'cook', 'cooked', 'laundry', 'groceries', 'shopping', 'journal', 'journaling', 'meditation', 'meditate', 'meditated', 'mindfulness', 'rest', 'selfcare', 'hobby', 'личные', 'семья', 'друзья', 'уборка', 'готовка', 'покупки', 'медитация'],
+  ['read', 'reading', 'book', 'books', 'chapter', 'chapters', 'article', 'articles', 'novel', 'audiobook', 'kindle', 'чтение', 'читал', 'читала', 'книга'],
+  ['write', 'writing', 'wrote', 'blog', 'post', 'posts', 'essay', 'story', 'stories', 'draft', 'newsletter', 'content', 'video', 'reel', 'tiktok', 'instagram', 'youtube', 'linkedin', 'branding', 'писал', 'писала', 'блог', 'пост', 'контент'],
+  ['music', 'guitar', 'piano', 'violin', 'drums', 'sing', 'singing', 'song', 'songs', 'practice', 'practiced', 'practised', 'instrument', 'музыка', 'гитара', 'пианино'],
+  ['art', 'draw', 'drawing', 'drew', 'sketch', 'sketching', 'paint', 'painting', 'design', 'illustration', 'рисование', 'рисовал', 'рисовала'],
+  ['money', 'finance', 'finances', 'budget', 'budgeting', 'bills', 'taxes', 'savings', 'invest', 'investing', 'expenses', 'финансы', 'бюджет', 'деньги'],
+  ['home', 'house', 'garden', 'gardening', 'cleaning', 'cooking', 'dishes', 'laundry', 'repair', 'tidy', 'tidying', 'дом', 'уборка', 'готовка']
+];
+
+const EN_ONES = {
+  zero: 0, one: 1, a: 1, an: 1, two: 2, couple: 2, three: 3, four: 4,
+  five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19
+};
+
+const EN_TENS = {
+  twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90
+};
+
+const RU_NUMS = {
+  'один': 1, 'одна': 1, 'одно': 1, 'одну': 1, 'два': 2, 'две': 2,
+  'три': 3, 'четыре': 4, 'пять': 5, 'шесть': 6, 'семь': 7, 'восемь': 8,
+  'девять': 9, 'десять': 10, 'пятнадцать': 15, 'двадцать': 20,
+  'тридцать': 30, 'сорок': 40, 'пятьдесят': 50, 'полтора': 1.5, 'полторы': 1.5
+};
+
+const NUM_WORD_PATTERN =
+  '(?:\\d+(?:[.,]\\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-](?:one|two|three|four|five|six|seven|eight|nine))?|nineteen|eighteen|seventeen|sixteen|fifteen|fourteen|thirteen|twelve|eleven|ten|nine|eight|seven|six|five|four|three|two|one|zero|a\\s+couple\\s+of|couple\\s+of|an|a|полтора|полторы|пятьдесят|сорок|тридцать|двадцать|пятнадцать|десять|девять|восемь|семь|шесть|пять|четыре|три|две|два|одну|одно|одна|один)';
+
+const HOUR_UNIT = '(?:hours|hour|hrs|hr|h|часов|часа|час|ч)(?![\\p{L}])';
+const MIN_UNIT = '(?:minutes|minute|mins|min|минуты|минуту|минут|мин)(?![\\p{L}])';
+
+const COMPOUND_HM_RE = new RegExp(
+  `(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*${HOUR_UNIT}\\s*(?:and\\s+|и\\s+|,\\s*)?(${NUM_WORD_PATTERN})\\s*${MIN_UNIT}`,
+  'giu'
+);
+const NUM_AND_HALF_H_RE = new RegExp(
+  `(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s+and\\s+a\\s+half\\s+${HOUR_UNIT}`,
+  'giu'
+);
+const HOUR_AND_HALF_RE = /(?:^|[^\p{L}\p{N}])(?:(?:an?|one)\s+hour\s+and\s+a\s+half|полтора\s+часа)(?![\p{L}\p{N}])/giu;
+const HALF_HOUR_RE = /(?:^|[^\p{L}\p{N}])(?:(?:a\s+)?half\s+(?:an\s+)?hour|полчаса)(?![\p{L}\p{N}])/giu;
+const QUARTER_HOUR_RE = /(?:^|[^\p{L}\p{N}])(?:(?:a\s+)?quarter\s+(?:of\s+an\s+)?hour|четверть\s+часа)(?![\p{L}\p{N}])/giu;
+const SIMPLE_HOUR_RE = new RegExp(`(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*${HOUR_UNIT}`, 'giu');
+const SIMPLE_MIN_RE = new RegExp(`(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*${MIN_UNIT}`, 'giu');
+const BARE_HOUR_RU_RE = /(?:^|[^\p{L}\p{N}])час(?![\p{L}])/giu;
+const WEIGHT_RE = /(\d+(?:[.,]\d+)?)\s*(?:kg|kilos?|kilograms?|кг)(?![\p{L}])/iu;
+
+const STOP_WORDS = new Set([
+  'i', 'me', 'my', 'we', 'our', 'you', 'it', 'its', 'that', 'this', 'these', 'those',
+  'a', 'an', 'the', 'and', 'or', 'but', 'so', 'then', 'also', 'too', 'just', 'only',
+  'for', 'of', 'to', 'in', 'on', 'at', 'by', 'with', 'from', 'about', 'around', 'into',
+  'did', 'do', 'does', 'done', 'doing', 'was', 'were', 'is', 'am', 'are', 'be', 'been',
+  'had', 'have', 'has', 'got', 'went', 'go', 'going', 'spent', 'spend', 'made', 'make',
+  'today', 'yesterday', 'morning', 'afternoon', 'evening', 'night', 'earlier', 'later',
+  'oh', 'um', 'uh', 'hmm', 'well', 'like', 'actually', 'sorry', 'oops', 'wait', 'no', 'nope',
+  'not', 'didnt', 'wasnt', 'mean', 'meant', 'instead', 'actually', 'change', 'update', 'fix',
+  'hour', 'hours', 'hr', 'hrs', 'minute', 'minutes', 'min', 'mins', 'half', 'quarter',
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'some', 'bit', 'really', 'very',
+  'я', 'и', 'в', 'на', 'по', 'за', 'с', 'у', 'к', 'не', 'нет', 'ой', 'точнее', 'вернее',
+  'сегодня', 'утром', 'вечером', 'час', 'часа', 'часов', 'минут', 'минуты', 'мин', 'делал', 'делала', 'было'
+]);
+
+const CORRECTION_START_RE =
+  /^(?:(?:oh|uh|um|well|wait|hold on|hang on|oops|whoops|actually|no|nope|sorry|my bad|scratch that|never\s*mind|i mean|i meant|make that|make it|change that|change it|update that|update it|correction|нет|ой|подожди|точнее|то есть|вернее|исправь)[\s,.;:!-]*)+/iu;
+
+const CORRECTION_ANY_RE =
+  /(?:^|[\s,.;:!-])(?:oh\s+sorry|sorry|oops|whoops|my\s+bad|actually|wait|hold\s+on|no|nope|i\s+mean|i\s+meant|scratch\s+that|never\s*mind|make\s+that|make\s+it|change\s+(?:that|it|my)|update\s+(?:that|it|my)|instead\s+of|rather\s+than|нет|ой|точнее|то\s+есть|вернее|исправь)(?=[\s,.;:!-]|$)/iu;
+
+const NEGATION_RE =
+  /(?:^|[\s,.;:!-])(?:i\s+didn['’]?t(?:\s+actually)?|didn['’]?t|did\s+not|wasn['’]?t|was\s+not|weren['’]?t|not\s+(?:an?|one|two|three|four|five|\d|really)|never\s+did|no\s+i\s+didn['’]?t|не\s+делал[аи]?|не\s+было|не\s+занимал[асьи]+)(?=[\s,.;:!-]|$)/iu;
+
+const DELETE_INTENT_RE =
+  /(?:^|[\s,.;:!-])(?:remove|delete|cancel|scratch|drop|clear|forget|undo|удали|убери|отмени)(?=[\s,.;:!-]|$)/iu;
+
+const REPLACEMENT_LEAD_RE =
+  /^(?:it\s+was|it['’]s|that\s+was|that['’]s|should\s+be|make\s+(?:it|that)|more\s+like|closer\s+to|rather|instead|turned\s+out\s+to\s+be|was\s+actually|было|это\s+было)\b/iu;
+
+/**
+ * Checks whether the transcript ends with the trigger word "sorted"
+ * (optionally preceded by "all" / "that's" / "i'm" and followed by punctuation).
+ */
+export function stripTriggerWord(transcript) {
+  const raw = String(transcript || '');
+  const triggerRe = /(?:^|[\s,.;:!?-]+)(?:(?:all|that['’]?s|it['’]?s|i['’]?m|we['’]?re)\s+)?sorted[\s.,!?…]*$/iu;
+  if (!triggerRe.test(raw)) {
+    return { triggered: false, text: raw.trim() };
+  }
+  const cleaned = raw.replace(triggerRe, '').replace(/[\s,;:]+$/, '').trim();
+  return { triggered: true, text: cleaned };
+}
+
+/**
+ * Parses an English/Russian number word or numeric string into a float.
+ */
+export function parseNumberWord(raw) {
+  if (raw == null) return null;
+  const s = String(raw).trim().toLowerCase().replace(/,/g, '.');
+  if (/^\d+(?:\.\d+)?$/.test(s)) return parseFloat(s);
+  if (s === 'a couple of' || s === 'couple of') return 2;
+  if (s in EN_ONES) return EN_ONES[s];
+  if (s in EN_TENS) return EN_TENS[s];
+  if (s in RU_NUMS) return RU_NUMS[s];
+  const parts = s.split(/[\s-]+/);
+  if (parts.length === 2 && parts[0] in EN_TENS && parts[1] in EN_ONES) {
+    return EN_TENS[parts[0]] + EN_ONES[parts[1]];
+  }
+  return null;
+}
+
+/**
+ * Extracts all duration mentions (in minutes) along with their character spans.
+ */
+export function extractAllDurations(text) {
+  const s = String(text || '');
+  const found = [];
+  const covered = [];
+
+  const overlaps = (start, end) => covered.some(([a, b]) => start < b && end > a);
+  const addMatch = (start, end, minutes, raw) => {
+    if (minutes == null || !Number.isFinite(minutes) || minutes <= 0) return;
+    let adjStart = start;
+    let adjRaw = raw;
+    if (adjRaw && /^[^\p{L}\p{N}]/u.test(adjRaw)) {
+      adjStart += 1;
+      adjRaw = adjRaw.slice(1);
+    }
+    if (overlaps(adjStart, end)) return;
+    covered.push([adjStart, end]);
+    found.push({ start: adjStart, end, min: Math.round(minutes), raw: adjRaw });
+  };
+
+  // 1. Compound "X hours and Y minutes"
+  for (const m of s.matchAll(COMPOUND_HM_RE)) {
+    const h = parseNumberWord(m[1]);
+    const mn = parseNumberWord(m[2]);
+    if (h != null && mn != null) {
+      addMatch(m.index, m.index + m[0].length, h * 60 + mn, m[0]);
+    }
+  }
+
+  // 2. "two and a half hours"
+  for (const m of s.matchAll(NUM_AND_HALF_H_RE)) {
+    const h = parseNumberWord(m[1]);
+    if (h != null) {
+      addMatch(m.index, m.index + m[0].length, (h + 0.5) * 60, m[0]);
+    }
+  }
+
+  // 3. "an hour and a half" / "полтора часа"
+  for (const m of s.matchAll(HOUR_AND_HALF_RE)) {
+    addMatch(m.index, m.index + m[0].length, 90, m[0]);
+  }
+
+  // 4. "half an hour" / "полчаса"
+  for (const m of s.matchAll(HALF_HOUR_RE)) {
+    addMatch(m.index, m.index + m[0].length, 30, m[0]);
+  }
+
+  // 5. "quarter of an hour"
+  for (const m of s.matchAll(QUARTER_HOUR_RE)) {
+    addMatch(m.index, m.index + m[0].length, 15, m[0]);
+  }
+
+  // 6. Simple hours: "2 hours", "two hours", "an hour", "1.5h"
+  for (const m of s.matchAll(SIMPLE_HOUR_RE)) {
+    const numStr = m[1];
+    const v = parseNumberWord(numStr);
+    if (v != null) {
+      const offset = m[0].indexOf(numStr);
+      const start = m.index + Math.max(0, offset);
+      addMatch(start, m.index + m[0].length, v * 60, m[0].slice(Math.max(0, offset)));
+    }
+  }
+
+  // 7. Simple minutes: "30 minutes", "forty-five mins"
+  for (const m of s.matchAll(SIMPLE_MIN_RE)) {
+    const numStr = m[1];
+    const v = parseNumberWord(numStr);
+    if (v != null) {
+      const offset = m[0].indexOf(numStr);
+      const start = m.index + Math.max(0, offset);
+      addMatch(start, m.index + m[0].length, v, m[0].slice(Math.max(0, offset)));
+    }
+  }
+
+  // 8. Bare Russian "час"
+  for (const m of s.matchAll(BARE_HOUR_RU_RE)) {
+    const start = m.index + m[0].toLowerCase().indexOf('час');
+    addMatch(start, m.index + m[0].length, 60, 'час');
+  }
+
+  found.sort((a, b) => a.start - b.start);
+  return found;
+}
+
+export function extractDuration(text) {
+  const all = extractAllDurations(text);
+  return all.length ? all[all.length - 1].min : null;
+}
+
+export function extractWeight(text) {
+  const m = String(text || '').match(WEIGHT_RE);
+  if (!m) return null;
+  const v = parseFloat(m[1].replace(',', '.'));
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+export function tokenize(text) {
+  return String(text || '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(w => w.length > 1);
+}
+
+function stem(word) {
+  if (word.length <= 4) return word;
+  return word.replace(/(?:ing|ed|es|s)$/u, '').slice(0, 6);
+}
+
+/**
+ * Builds weighted keyword set for a single user-defined focus area.
+ * Punctuation is properly stripped, and contextual synonyms are added ONLY
+ * when the area's own name/description matches a known topic group.
+ */
+export function buildAreaKeywords(area) {
+  const nameTokens = tokenize(area.name || '');
+  const descTokens = tokenize(area.description || '');
+  const direct = new Set([...nameTokens, ...descTokens]);
+  const directStems = new Set([...direct].map(stem));
+  const synonyms = new Set();
+  const synonymStems = new Set();
+
+  for (const group of SYNONYM_GROUPS) {
+    const groupStems = group.map(stem);
+    const overlaps = [...direct].some(t => group.includes(t)) ||
+      [...directStems].some(st => st.length >= 4 && groupStems.includes(st));
+    if (overlaps) {
+      for (const word of group) {
+        if (!direct.has(word)) {
+          synonyms.add(word);
+          synonymStems.add(stem(word));
+        }
+      }
+    }
+  }
+
+  return { direct, directStems, synonyms, synonymStems };
+}
+
+/**
+ * Scores a text snippet against all user-defined focus areas.
+ * Returns { areaId, score } or { areaId: null, score: 0 } when no area matches.
+ */
+export function matchArea(text, areas) {
+  if (!Array.isArray(areas) || !areas.length) return { areaId: null, score: 0 };
+  const tokens = tokenize(text).filter(t => !STOP_WORDS.has(t));
+  if (!tokens.length) return { areaId: null, score: 0 };
+  const tokenSet = new Set(tokens);
+  const stemSet = new Set(tokens.map(stem));
+
+  let bestId = null;
+  let bestScore = 0;
+
+  for (const area of areas) {
+    const kw = buildAreaKeywords(area);
+    let score = 0;
+    for (const t of tokenSet) {
+      if (kw.direct.has(t)) score += 3;
+      else if (kw.synonyms.has(t)) score += 1.5;
+    }
+    for (const st of stemSet) {
+      if (st.length < 4) continue;
+      if (kw.directStems.has(st) && ![...tokenSet].some(t => stem(t) === st && kw.direct.has(t))) {
+        score += 2;
+      } else if (kw.synonymStems.has(st) && ![...tokenSet].some(t => stem(t) === st && (kw.direct.has(t) || kw.synonyms.has(t)))) {
+        score += 1;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = area.id;
+    }
+  }
+
+  // Weight-only mentions match any area that tracks weight
+  if (!bestId && extractWeight(text) != null) {
+    const weightArea = areas.find(a => a.tracksWeight);
+    if (weightArea) return { areaId: weightArea.id, score: 2 };
+  }
+
+  return bestScore >= 1 ? { areaId: bestId, score: bestScore } : { areaId: null, score: 0 };
+}
+
+/**
+ * Splits a transcript into speech clauses while preserving compound durations
+ * ("1 hour and 30 minutes", "one and a half hours") and ellipsis boundaries.
+ */
+function splitClauses(transcript) {
+  let s = String(transcript || '').trim();
+  if (!s) return [];
+
+  // Normalize ellipsis & dashes into clean pause separators
+  s = s.replace(/\.{2,}|…|\s+[—–-]\s+/g, ' |PAUSE| ');
+
+  // Temporarily protect "and" inside compound durations so we don't split "1 hour and 30 minutes"
+  const protectedChunks = [];
+  const protect = (re) => {
+    s = s.replace(re, (match) => {
+      const idx = protectedChunks.length;
+      protectedChunks.push(match);
+      return `@@DUR${idx}@@`;
+    });
+  };
+  protect(COMPOUND_HM_RE);
+  protect(NUM_AND_HALF_H_RE);
+  protect(HOUR_AND_HALF_RE);
+
+  // Split on pause markers, sentence punctuation, commas, semicolons, newlines, and top-level conjunctions
+  const rawParts = s.split(
+    /\s*\|PAUSE\|\s*|(?:\.(?=\s|$)|!(?=\s|$)|\?(?=\s|$)|,(?=\s|$)|;|\n)+|\s+(?:and\s+then|and\s+also|and|then|plus|also|but|и\s+ещё|и\s+еще|и|потом|а\s+еще|а\s+ещё|но)\s+/iu
+  );
+
+  return rawParts
+    .map(part => part.replace(/@@DUR(\d+)@@/g, (_, i) => protectedChunks[Number(i)]).trim())
+    .filter(Boolean);
+}
+
+/**
+ * Strips leading correction/filler prefixes and trailing punctuation,
+ * optionally stripping duration phrases so updated entries don't keep stale numbers.
+ */
+function cleanActivityText(text, { stripDurations = false } = {}) {
+  let s = String(text || '').trim();
+  s = s.replace(CORRECTION_START_RE, '').trim();
+  s = s.replace(/^(?:and|then|also|so|but|well|just|i\s+also|i\s+just)\s+/iu, '').trim();
+  s = s.replace(/^(?:update|change|fix|set)\s+(?:my\s+)?/iu, '').trim();
+
+  if (stripDurations) {
+    const durs = extractAllDurations(s);
+    for (let i = durs.length - 1; i >= 0; i--) {
+      const { start, end } = durs[i];
+      const before = s.slice(0, start).replace(/\s+(?:for|of|about|around|to|was|is|were|from|на|за)\s*$/iu, ' ');
+      const after = s.slice(end).replace(/^\s*(?:of)\b/iu, ' ');
+      s = (before + ' ' + after).replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  s = s.replace(/^[\s,.;:!-]+|[\s,.;:!-]+$/g, '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+const SUGGEST_IGNORE_VERBS = new Set([
+  'practised', 'practiced', 'practice', 'practise', 'played', 'play', 'playing',
+  'watched', 'watch', 'listened', 'listen', 'finished', 'completed', 'started',
+  'worked', 'tried', 'attended', 'took', 'taking', 'called', 'talked', 'spoke'
+]);
+
+/**
+ * Produces a concise suggested focus-area name for an Inbox item.
+ */
+export function suggestAreaName(text) {
+  const cleaned = cleanActivityText(text, { stripDurations: true });
+  const baseWords = tokenize(cleaned).filter(w => !STOP_WORDS.has(w) && !/^\d+$/.test(w));
+  const filtered = baseWords.filter(w => !SUGGEST_IGNORE_VERBS.has(w));
+  const words = filtered.length ? filtered : baseWords;
+  if (!words.length) return 'General';
+  // Prefer noun-like or meaningful words (up to 2 words)
+  const picked = words.slice(0, 2).map(w => w.charAt(0).toUpperCase() + w.slice(1));
+  return picked.join(' ');
+}
+
+function hasMeaningfulContent(text) {
+  const cleaned = cleanActivityText(text, { stripDurations: true });
+  const words = tokenize(cleaned).filter(w => !STOP_WORDS.has(w));
+  return words.length > 0;
+}
+
+/**
+ * Handles inline self-correction within a single clause, e.g.:
+ * - "I did fitness for 1 hour no 2 hours"
+ * - "change fitness from 1 hour to 2 hours"
+ * - "fitness was 2 hours not 1 hour"
+ */
+function resolveInlineCorrection(clause) {
+  // Pattern 1: "from <dur1> to <dur2>"
+  const fromToRe = /\bfrom\s+(.+?)\s+to\s+(.+)$/iu;
+  const ft = clause.match(fromToRe);
+  if (ft) {
+    const oldMin = extractDuration(ft[1]);
+    const newMin = extractDuration(ft[2]);
+    if (oldMin != null && newMin != null) {
+      const prefix = clause.slice(0, ft.index).trim();
+      return {
+        text: prefix || clause,
+        min: newMin,
+        negatedMin: oldMin,
+        isCorrection: true
+      };
+    }
+  }
+
+  // Pattern 2: "<something> not <dur>" / "<something> instead of <dur>"
+  const notRe = /\b(?:not|instead\s+of|rather\s+than)\s+(.+)$/iu;
+  const nm = clause.match(notRe);
+  if (nm && nm.index > 0) {
+    const before = clause.slice(0, nm.index).trim();
+    const after = nm[1].trim();
+    const keepMin = extractDuration(before);
+    const dropMin = extractDuration(after);
+    if (keepMin != null || dropMin != null) {
+      return {
+        text: before,
+        min: keepMin,
+        negatedMin: dropMin,
+        isCorrection: true
+      };
+    }
+  }
+
+  // Pattern 3: two durations separated by a correction cue in the same clause
+  const durs = extractAllDurations(clause);
+  if (durs.length >= 2) {
+    const first = durs[0];
+    const last = durs[durs.length - 1];
+    const between = clause.slice(first.end, last.start);
+    if (CORRECTION_ANY_RE.test(between) || /\b(?:to|into)\b/iu.test(between)) {
+      const prefix = clause.slice(0, first.start).trim();
+      return {
+        text: prefix || clause.slice(last.start),
+        min: last.min,
+        negatedMin: first.min,
+        isCorrection: true
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Finds the best matching existing entry from today for an update/delete operation.
+ */
+function findMatchingExisting(existingEntries, { areaId, negatedAreaId, negatedMin, text }) {
+  if (!Array.isArray(existingEntries) || !existingEntries.length) return null;
+
+  const targetArea = areaId || negatedAreaId || null;
+
+  // 1. Exact area + exact negated duration match (strongest signal)
+  if (targetArea && negatedMin != null) {
+    for (let i = existingEntries.length - 1; i >= 0; i--) {
+      const e = existingEntries[i];
+      if (e.areaId === targetArea && Number(e.min) === negatedMin) return e;
+    }
+  }
+
+  // 2. Exact area match (most recent entry in that area today)
+  if (targetArea) {
+    for (let i = existingEntries.length - 1; i >= 0; i--) {
+      if (existingEntries[i].areaId === targetArea) return existingEntries[i];
+    }
+  }
+
+  // 3. Exact negated duration match across any area today
+  if (negatedMin != null) {
+    const matches = existingEntries.filter(e => Number(e.min) === negatedMin);
+    if (matches.length) return matches[matches.length - 1];
+  }
+
+  // 4. Token overlap with existing entry text
+  const segTokens = new Set(tokenize(text).filter(w => !STOP_WORDS.has(w)));
+  if (segTokens.size) {
+    let best = null;
+    let bestOverlap = 0;
+    for (let i = existingEntries.length - 1; i >= 0; i--) {
+      const e = existingEntries[i];
+      const eTokens = tokenize(e.text).filter(w => !STOP_WORDS.has(w));
+      const overlap = eTokens.filter(t => segTokens.has(t)).length;
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        best = e;
+      }
+    }
+    if (best) return best;
+  }
+
+  // 5. Fallback: most recent entry logged today (for pronoun follow-ups like "sorry, it was 2 hours")
+  return existingEntries[existingEntries.length - 1];
+}
+
+/**
+ * Finds the best matching draft already parsed earlier in the SAME utterance.
+ */
+function findMatchingDraft(drafts, { areaId, negatedAreaId, negatedMin }) {
+  if (!drafts.length) return -1;
+  const targetArea = areaId || negatedAreaId || null;
+
+  if (targetArea && negatedMin != null) {
+    for (let i = drafts.length - 1; i >= 0; i--) {
+      if (drafts[i].areaId === targetArea && drafts[i].min === negatedMin) return i;
+    }
+  }
+  if (targetArea) {
+    for (let i = drafts.length - 1; i >= 0; i--) {
+      if (drafts[i].areaId === targetArea) return i;
+    }
+  }
+  if (negatedMin != null) {
+    for (let i = drafts.length - 1; i >= 0; i--) {
+      if (drafts[i].min === negatedMin) return i;
+    }
+  }
+  return drafts.length - 1;
+}
+
+function buildDisplayText(rawText, area, min, existingText) {
+  const cleaned = cleanActivityText(rawText, { stripDurations: true });
+  if (cleaned && hasMeaningfulContent(cleaned)) {
+    // Strip leading "I " or "I did " for crisp log labels if helpful, while keeping natural phrasing
+    const compact = cleaned.replace(/^I\s+(?:did|was|went|had)\s+/iu, '');
+    return compact.charAt(0).toUpperCase() + compact.slice(1);
+  }
+  if (existingText) return existingText;
+  if (area && area.name) return area.name;
+  return min ? 'Activity' : 'Note';
+}
+
+/**
+ * Local zero-dependency parser & self-correction engine.
+ *
+ * @param {string} transcript - Spoken or typed text (may still contain trailing "sorted")
+ * @param {Array<{id:string, name:string, icon?:string, description?:string, tracksWeight?:boolean}>} areas
+ * @param {Array<{id:string, areaId:string, text:string, min?:number|null, kg?:number|null}>} existingTodayEntries
+ * @returns {Array<{action:'add'|'update'|'delete', targetId:string|null, areaId:string, suggestedAreaName?:string|null, text:string, min:number|null, kg:number|null, note?:string}>}
+ */
+export function parseTranscriptLocal(transcript, areas = [], existingTodayEntries = []) {
+  const { text: stripped } = stripTriggerWord(transcript);
+  if (!stripped) return [];
+
+  const clauses = splitClauses(stripped);
+  if (!clauses.length) return [];
+
+  const areaById = new Map(areas.map(a => [a.id, a]));
+  const operations = []; // list of { action, targetId, areaId, text, min, kg, suggestedAreaName, note }
+
+  // Pre-analyze every clause so we can look ahead cleanly
+  const analyzed = clauses.map((raw) => {
+    const inline = resolveInlineCorrection(raw);
+    const effectiveRaw = inline ? inline.text : raw;
+    const min = inline && inline.min != null ? inline.min : extractDuration(effectiveRaw);
+    const kg = extractWeight(effectiveRaw);
+    const areaHit = matchArea(effectiveRaw, areas);
+    const hasCorrCue = Boolean(inline?.isCorrection) || CORRECTION_ANY_RE.test(raw);
+    const isNeg = !inline && NEGATION_RE.test(raw);
+    const isDelVerb = DELETE_INTENT_RE.test(raw);
+    const isRepLead = REPLACEMENT_LEAD_RE.test(raw.replace(CORRECTION_START_RE, '').trim());
+    const hasContent = hasMeaningfulContent(effectiveRaw);
+    const isPureFiller = !areaHit.areaId && min == null && kg == null && !hasContent;
+
+    return {
+      raw,
+      effectiveRaw,
+      min,
+      kg,
+      negatedMin: inline?.negatedMin ?? null,
+      areaId: areaHit.areaId,
+      hasCorrCue,
+      isNeg,
+      isDelVerb,
+      isRepLead,
+      hasContent,
+      isPureFiller
+    };
+  });
+
+  let pendingCorr = null;
+
+  for (let idx = 0; idx < analyzed.length; idx++) {
+    const seg = analyzed[idx];
+    const next = analyzed[idx + 1] || null;
+
+    // 1. Pure filler ("oh sorry", "wait", "no", "actually")
+    if (seg.isPureFiller) {
+      if (seg.hasCorrCue || seg.isNeg) {
+        pendingCorr = {
+          active: true,
+          negatedMin: pendingCorr?.negatedMin ?? null,
+          negatedAreaId: pendingCorr?.negatedAreaId ?? null
+        };
+      }
+      continue;
+    }
+
+    // 2. Negated clause ("I didn't do one hour", "I didn't do fitness today", "remove fitness")
+    if (seg.isNeg || seg.isDelVerb) {
+      const nextIsReplacement = next && !next.isNeg && !next.isDelVerb && (
+        next.isRepLead ||
+        next.hasCorrCue ||
+        (!next.areaId && (next.min != null || next.kg != null)) ||
+        (seg.areaId && next.areaId === seg.areaId) ||
+        (!next.hasContent && next.min != null)
+      );
+
+      if (nextIsReplacement && !seg.isDelVerb) {
+        pendingCorr = {
+          active: true,
+          negatedMin: seg.min ?? pendingCorr?.negatedMin ?? null,
+          negatedAreaId: seg.areaId ?? pendingCorr?.negatedAreaId ?? null
+        };
+        continue;
+      }
+
+      // Standalone retraction/deletion!
+      const draftIdx = findMatchingDraft(
+        operations.filter(op => op.action === 'add'),
+        { areaId: seg.areaId, negatedAreaId: pendingCorr?.negatedAreaId, negatedMin: seg.min }
+      );
+      const addOps = operations.filter(op => op.action === 'add');
+      if (draftIdx >= 0 && (seg.areaId || seg.min != null || pendingCorr?.active)) {
+        const targetDraft = addOps[draftIdx];
+        const realIdx = operations.indexOf(targetDraft);
+        if (realIdx >= 0) operations.splice(realIdx, 1);
+      } else {
+        const existing = findMatchingExisting(existingTodayEntries, {
+          areaId: seg.areaId,
+          negatedAreaId: pendingCorr?.negatedAreaId,
+          negatedMin: seg.min,
+          text: seg.effectiveRaw
+        });
+        if (existing) {
+          operations.push({
+            action: 'delete',
+            targetId: existing.id,
+            areaId: existing.areaId,
+            text: existing.text,
+            min: existing.min ?? null,
+            kg: existing.kg ?? null,
+            suggestedAreaName: null,
+            note: `Removed "${existing.text}"`
+          });
+        }
+      }
+      pendingCorr = null;
+      continue;
+    }
+
+    // 3. Correction or replacement clause ("it was two hours", "actually fitness was 2 hours", "change fitness from 1h to 2h")
+    const isCorrectionFlow = Boolean(pendingCorr?.active) || seg.hasCorrCue || seg.isRepLead;
+    const isDurationOnlyFollowup = !seg.areaId && !seg.hasContent && (seg.min != null || seg.kg != null);
+
+    if (isCorrectionFlow || isDurationOnlyFollowup) {
+      const addOps = operations.filter(op => op.action === 'add');
+      const corrCtx = {
+        areaId: seg.areaId,
+        negatedAreaId: pendingCorr?.negatedAreaId ?? null,
+        negatedMin: seg.negatedMin ?? pendingCorr?.negatedMin ?? null,
+        text: seg.effectiveRaw
+      };
+
+      // First try updating a draft from earlier in THIS same transcript
+      const draftIdx = findMatchingDraft(addOps, corrCtx);
+      const canUpdateDraft = draftIdx >= 0 && (
+        !seg.areaId ||
+        addOps[draftIdx].areaId === seg.areaId ||
+        seg.isRepLead ||
+        Boolean(pendingCorr?.active)
+      );
+
+      if (canUpdateDraft) {
+        const target = addOps[draftIdx];
+        if (seg.min != null) target.min = seg.min;
+        if (seg.kg != null) target.kg = seg.kg;
+        if (seg.areaId && seg.areaId !== target.areaId) {
+          target.areaId = seg.areaId;
+          target.suggestedAreaName = null;
+        }
+        // Refresh text cleanly if the correction also gave a better activity description
+        if (seg.hasContent && !seg.isRepLead) {
+          target.text = buildDisplayText(seg.effectiveRaw, areaById.get(target.areaId), target.min, target.text);
+        } else {
+          // Ensure stale duration numbers aren't lingering in target.text
+          target.text = buildDisplayText(target.text, areaById.get(target.areaId), target.min, target.text);
+        }
+        pendingCorr = null;
+        continue;
+      }
+
+      // Otherwise check today's already-logged entries (follow-up self-correction!)
+      const existing = findMatchingExisting(existingTodayEntries, corrCtx);
+      const shouldUpdateExisting = existing && (
+        Boolean(pendingCorr?.active) ||
+        seg.hasCorrCue ||
+        seg.isRepLead ||
+        isDurationOnlyFollowup
+      );
+
+      if (shouldUpdateExisting) {
+        const newAreaId = seg.areaId || existing.areaId;
+        const newMin = seg.min != null ? seg.min : (existing.min ?? null);
+        const newKg = seg.kg != null ? seg.kg : (existing.kg ?? null);
+        const areaObj = areaById.get(newAreaId);
+        const newText = (seg.hasContent && !seg.isRepLead && !seg.isPureFiller)
+          ? buildDisplayText(seg.effectiveRaw, areaObj, newMin, existing.text)
+          : existing.text;
+
+        // Avoid pushing duplicate update ops for the same existing entry in one pass
+        const prevUpdate = operations.find(op => op.action === 'update' && op.targetId === existing.id);
+        if (prevUpdate) {
+          prevUpdate.areaId = newAreaId;
+          prevUpdate.min = newMin;
+          prevUpdate.kg = newKg;
+          prevUpdate.text = newText;
+        } else {
+          operations.push({
+            action: 'update',
+            targetId: existing.id,
+            areaId: newAreaId,
+            text: newText,
+            min: newMin,
+            kg: newKg,
+            suggestedAreaName: null,
+            note: buildUpdateNote(existing, { min: newMin, kg: newKg, areaId: newAreaId }, areaById)
+          });
+        }
+        pendingCorr = null;
+        continue;
+      }
+
+      // Correction cue used for a brand-new item not logged yet — clear pending and add normally
+      pendingCorr = null;
+    }
+
+    // 4. Normal new activity item
+    const areaId = seg.areaId || INBOX_ID;
+    const areaObj = areaById.get(areaId);
+    const displayText = buildDisplayText(seg.effectiveRaw, areaObj, seg.min, null);
+    if (!displayText && seg.min == null && seg.kg == null) continue;
+
+    operations.push({
+      action: 'add',
+      targetId: null,
+      areaId,
+      text: displayText,
+      min: seg.min,
+      kg: seg.kg,
+      suggestedAreaName: areaId === INBOX_ID ? suggestAreaName(seg.effectiveRaw) : null,
+      note: areaId === INBOX_ID ? 'Placed in Other / Inbox' : null
+    });
+  }
+
+  return operations;
+}
+
+function formatMinShort(m) {
+  if (!m) return 'no time';
+  return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : `${m}m`;
+}
+
+function buildUpdateNote(existing, next, areaById) {
+  const parts = [];
+  if (existing.min !== next.min && next.min != null) {
+    parts.push(`${formatMinShort(existing.min)} → ${formatMinShort(next.min)}`);
+  }
+  if (existing.kg !== next.kg && next.kg != null) {
+    parts.push(`${existing.kg ? existing.kg + ' kg → ' : ''}${next.kg} kg`);
+  }
+  if (existing.areaId !== next.areaId) {
+    const targetName = areaById.get(next.areaId)?.name || 'Other / Inbox';
+    parts.push(`moved to ${targetName}`);
+  }
+  return parts.length ? `Updated (${parts.join(', ')})` : 'Updated existing entry';
+}
+
+/**
+ * Builds the Anthropic prompt with the user's custom focus areas and today's existing entries.
+ */
+export function buildAiPrompt(transcript, areas = [], existingTodayEntries = []) {
+  const areasList = areas.length
+    ? areas.map(a => `- id: "${a.id}", name: "${a.name}"${a.description ? `, hints: "${a.description}"` : ''}${a.tracksWeight ? ' (tracks body weight kg)' : ''}`).join('\n')
+    : '(The user has not created any focus areas yet. Put all activities in "__inbox__" with a helpful suggestedAreaName.)';
+
+  const existingList = existingTodayEntries.length
+    ? existingTodayEntries.map(e => {
+        const areaName = areas.find(a => a.id === e.areaId)?.name || 'Other / Inbox';
+        return `- id: "${e.id}", areaId: "${e.areaId}" (${areaName}), text: "${e.text}", min: ${e.min ?? 'null'}, kg: ${e.kg ?? 'null'}`;
+      }).join('\n')
+    : '(None logged yet today.)';
+
+  return `You are a friendly, accurate personal daily tracker assistant.
+Analyze the user's spoken/typed note and convert it into structured tracker operations.
+
+USER'S CUSTOM FOCUS AREAS:
+${areasList}
+
+ENTRIES ALREADY LOGGED TODAY:
+${existingList}
+
+RULES:
+1. Return ONLY a valid JSON array (no markdown fences, no commentary) of operation objects with these exact keys:
+   - "action": "add" | "update" | "delete"
+   - "targetId": string id from ENTRIES ALREADY LOGGED TODAY (required for "update" and "delete"; null for "add")
+   - "areaId": one of the focus area ids above, OR "${INBOX_ID}" if the activity does not clearly fit any of the user's created focus areas
+   - "suggestedAreaName": short 1-3 word suggested focus area name (in the user's language) ONLY when areaId is "${INBOX_ID}", otherwise null
+   - "text": clean, concise summary of the activity in the same language as the note (do NOT include filler like "oh sorry" or retracted durations)
+   - "min": total duration in minutes as an integer (e.g., "two hours" -> 120, "an hour and a half" -> 90), or null if no duration mentioned
+   - "kg": body weight in kg as a number, or null
+   - "note": short human-readable note for updates/deletes (e.g., "Updated from 1h to 2h"), or null
+2. Mid-sentence self-correction: If the user corrects themselves inside this note (e.g. "I did fitness for 1 hour... oh sorry, I didn't do 1 hour, it was 2 hours"), emit ONLY the single corrected version and NEVER double-count or keep the retracted number.
+3. Follow-up self-correction: If the user is correcting, changing, or retracting an entry already in ENTRIES ALREADY LOGGED TODAY, use "action": "update" (or "delete") with its exact "targetId" so the existing entry is overwritten instead of duplicated.
+4. Never invent focus area ids that are not listed above. If an activity doesn't fit any listed focus area, use "${INBOX_ID}".
+
+USER NOTE:
+${transcript}`;
+}
+
+/**
+ * Safely parses and validates the JSON array returned by an AI model.
+ */
+export function parseAiOperations(rawText, areas = [], existingTodayEntries = []) {
+  const cleaned = String(rawText || '')
+    .replace(/```json|```/gi, '')
+    .trim();
+
+  let jsonStr = cleaned;
+  const startIdx = cleaned.indexOf('[');
+  const endIdx = cleaned.lastIndexOf(']');
+  if (startIdx >= 0 && endIdx > startIdx) {
+    jsonStr = cleaned.slice(startIdx, endIdx + 1);
+  }
+
+  const parsed = JSON.parse(jsonStr);
+  if (!Array.isArray(parsed)) throw new Error('Expected JSON array');
+
+  const validAreaIds = new Set(areas.map(a => a.id));
+  const existingById = new Map(existingTodayEntries.map(e => [String(e.id), e]));
+  const result = [];
+
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const action = ['add', 'update', 'delete'].includes(item.action) ? item.action : 'add';
+    const rawTargetId = item.targetId != null ? String(item.targetId) : null;
+    const existing = rawTargetId ? existingById.get(rawTargetId) : null;
+
+    if ((action === 'update' || action === 'delete') && !existing) {
+      if (action === 'delete') continue;
+      // Downgrade invalid update target to add
+    }
+
+    const effectiveAction = (action === 'update' && !existing) ? 'add' : action;
+    let areaId = typeof item.areaId === 'string' && validAreaIds.has(item.areaId)
+      ? item.areaId
+      : INBOX_ID;
+
+    if (effectiveAction === 'update' && existing && !validAreaIds.has(item.areaId) && item.areaId !== INBOX_ID) {
+      areaId = existing.areaId;
+    }
+
+    const text = String(item.text || existing?.text || '').trim();
+    if (!text && effectiveAction !== 'delete') continue;
+
+    const minNum = item.min != null && item.min !== '' ? Math.round(Number(item.min)) : null;
+    const kgNum = item.kg != null && item.kg !== '' ? Number(item.kg) : null;
+
+    result.push({
+      action: effectiveAction,
+      targetId: existing ? existing.id : null,
+      areaId,
+      suggestedAreaName: areaId === INBOX_ID
+        ? String(item.suggestedAreaName || suggestAreaName(text)).slice(0, 32)
+        : null,
+      text: text || existing?.text || 'Activity',
+      min: Number.isFinite(minNum) && minNum > 0 ? minNum : null,
+      kg: Number.isFinite(kgNum) && kgNum > 0 ? kgNum : null,
+      note: item.note ? String(item.note).slice(0, 100) : null
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Calls Anthropic Messages API directly from the browser (if API key is configured).
+ */
+export async function parseTranscriptWithAI(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch) {
+  if (!apiKey) return null;
+  const { text: stripped } = stripTriggerWord(transcript);
+  if (!stripped) return [];
+
+  const prompt = buildAiPrompt(stripped, areas, existingTodayEntries);
+  const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: DEFAULT_AI_MODEL,
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.error?.message) detail = errBody.error.message;
+    } catch (_) {}
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
+  }
+
+  const data = await res.json();
+  const rawText = (data.content || []).map(c => c.text || '').join('');
+  return parseAiOperations(rawText, areas, existingTodayEntries);
+}
