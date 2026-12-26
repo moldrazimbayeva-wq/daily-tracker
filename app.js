@@ -1,7 +1,10 @@
 import {
   INBOX_ID,
   parseTranscriptLocal,
-  parseTranscriptWithAI,
+  askLumiWithAI,
+  detectCompanionIntent,
+  detectLanguage,
+  speechLangFor,
   stripTriggerWord,
   suggestAreaName
 } from './parser.js';
@@ -12,7 +15,10 @@ import {
   playSoftPop,
   playTidySound,
   playSortedChime,
-  playUndoSound
+  playUndoSound,
+  playBlushSound,
+  speakLumiReply,
+  stopLumiSpeech
 } from './sounds.js';
 
 const STORAGE_KEY = 'daily-tracker-v3';
@@ -241,6 +247,20 @@ function getVoiceLang() {
 
 /* ---------------- Assistant UI State Machine ---------------- */
 
+function speakReply(text, lang = 'en') {
+  if (!text) return;
+  const card = $('#assistantCard');
+  speakLumiReply(text, speechLangFor(lang), {
+    onStart: () => { card.dataset.talking = 'true'; },
+    onEnd: () => { delete card.dataset.talking; }
+  });
+}
+
+function silenceLumi() {
+  stopLumiSpeech();
+  delete $('#assistantCard').dataset.talking;
+}
+
 function setAssistantUI(nextState, bubbleText, hintHtml = null) {
   assistantState = nextState;
   clearTimeout(doneResetTimer);
@@ -272,6 +292,28 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
     liveStage.hidden = true;
     tidyBar.hidden = false;
     sortedBtn.disabled = true;
+  } else if (nextState === 'blush') {
+    hint.innerHTML = hintHtml || '<span>Lumi is blushing! Tap Lumi to chat or share your day.</span>';
+    listenControls.hidden = true;
+    liveStage.hidden = true;
+    tidyBar.hidden = true;
+    sortedBtn.disabled = false;
+    doneResetTimer = setTimeout(() => {
+      if (assistantState === 'blush') {
+        setAssistantUI('idle', nextIdleGreeting());
+      }
+    }, 6000);
+  } else if (nextState === 'chat') {
+    hint.innerHTML = hintHtml || '<span>Tap Lumi anytime to keep chatting or log an activity.</span>';
+    listenControls.hidden = true;
+    liveStage.hidden = true;
+    tidyBar.hidden = true;
+    sortedBtn.disabled = false;
+    doneResetTimer = setTimeout(() => {
+      if (assistantState === 'chat') {
+        setAssistantUI('idle', nextIdleGreeting());
+      }
+    }, 6500);
   } else if (nextState === 'done') {
     hint.innerHTML = hintHtml || '<span>Tap Lumi anytime to add more or fix an entry.</span>';
     listenControls.hidden = true;
@@ -291,8 +333,8 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
     sortedBtn.disabled = false;
   } else {
     hint.innerHTML = hintHtml || (SpeechRec
-      ? '<span>Tap <strong>Lumi</strong> to speak — tap again or pause when done</span>'
-      : '<span>Type what you did below and send it to Lumi</span>');
+      ? '<span>Tap <strong>Lumi</strong> to chat or log your day — any language!</span>'
+      : '<span>Type to Lumi below to chat or log your day</span>');
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -363,6 +405,7 @@ function scheduleSilenceAutoFinish() {
 
 function cancelListening({ quiet = false } = {}) {
   clearVoiceTimers();
+  silenceLumi();
   intentionalStop = true;
   spokenCommitted = '';
   interimTranscript = '';
@@ -403,6 +446,7 @@ function finishListeningAndApply(overrideText = null) {
 
 function startListening() {
   if (assistantState === 'processing') return;
+  silenceLumi();
 
   // Tap-out: tapping Lumi while listening automatically finishes & files what was said!
   if (isListening) {
@@ -549,6 +593,21 @@ function startListening() {
 
 /* ---------------- Sorting, Auto-Correction & Applying ---------------- */
 
+function showCompanionReply(reply, { mood = 'chat', lang = 'en', aiFallbackWarning = null } = {}) {
+  $('#say').value = '';
+  if (SpeechRec) {
+    $('#typeDrawer').hidden = true;
+    $('#typeToggleBtn').textContent = '⌨️ Type instead';
+  }
+  const uiState = mood === 'blush' ? 'blush' : 'chat';
+  if (uiState === 'blush') playBlushSound();
+  else playWakeSound();
+
+  setAssistantUI(uiState, reply);
+  speakReply(reply, lang);
+  if (aiFallbackWarning) showBanner(aiFallbackWarning, { warn: true });
+}
+
 async function handleSort() {
   if (assistantState === 'processing') return;
 
@@ -562,7 +621,20 @@ async function handleSort() {
 
   if (!cleanedText) {
     playSoftPop();
-    setAssistantUI('idle', 'Tell Lumi what you did today first!');
+    setAssistantUI('idle', 'Tell Lumi what you did today — or just say hi!');
+    return;
+  }
+
+  const t = today();
+  const todayEntries = state.entries.filter((e) => e.date === t);
+  const apiKey = getApiKey();
+  const localIntent = detectCompanionIntent(cleanedText, state.areas, todayEntries);
+  const detectedLang = localIntent?.lang || detectLanguage(cleanedText);
+
+  // Instant playful companion reaction in local mode (no API key) when user is chatting or complimenting Lumi
+  if (!apiKey && localIntent && localIntent.isCompanionOnly) {
+    hideBanner();
+    showCompanionReply(localIntent.reply, { mood: localIntent.mood, lang: detectedLang });
     return;
   }
 
@@ -571,29 +643,41 @@ async function handleSort() {
   playTidySound();
   setAssistantUI('processing', 'Tidying up and putting everything in place...');
 
-  const t = today();
-  const todayEntries = state.entries.filter((e) => e.date === t);
-  const apiKey = getApiKey();
+  const minBeat = new Promise((resolve) => setTimeout(resolve, 520));
 
-  // Ensure the playful organizing animation stays visible briefly even on instant local sorts
-  const minBeat = new Promise((resolve) => setTimeout(resolve, 550));
-
-  let ops = null;
+  let aiResp = null;
   let aiFallbackWarning = null;
 
   try {
     if (apiKey) {
-      ops = await parseTranscriptWithAI(cleanedText, state.areas, todayEntries, apiKey);
+      aiResp = await askLumiWithAI(cleanedText, state.areas, todayEntries, apiKey);
     }
   } catch (err) {
-    aiFallbackWarning = `AI sorting unavailable (${err.message || 'check API key'}) — sorted locally instead.`;
-  }
-
-  if (!Array.isArray(ops)) {
-    ops = parseTranscriptLocal(cleanedText, state.areas, todayEntries);
+    aiFallbackWarning = `AI unavailable (${err.message || 'check API key'}) — Lumi handled it locally instead.`;
   }
 
   await minBeat;
+
+  // AI companion mode returned pure chat/compliment/answer with no tracker ops
+  if (aiResp && !aiResp.operations.length && aiResp.reply) {
+    showCompanionReply(aiResp.reply, {
+      mood: aiResp.mood || 'chat',
+      lang: aiResp.lang || detectedLang
+    });
+    return;
+  }
+
+  // Fallback to local companion intent if AI failed on a chat/compliment message
+  if (!aiResp && localIntent && localIntent.isCompanionOnly) {
+    showCompanionReply(localIntent.reply, {
+      mood: localIntent.mood,
+      lang: detectedLang,
+      aiFallbackWarning
+    });
+    return;
+  }
+
+  const ops = aiResp ? aiResp.operations : parseTranscriptLocal(cleanedText, state.areas, todayEntries);
 
   if (!ops.length) {
     setAssistantUI('idle', "Hmm, I couldn't spot a clear activity there. Try telling me again!");
@@ -601,10 +685,20 @@ async function handleSort() {
     return;
   }
 
-  applyOperations(ops, { aiFallbackWarning });
+  applyOperations(ops, {
+    aiFallbackWarning,
+    companionReply: aiResp?.reply || localIntent?.reply || null,
+    companionMood: aiResp?.mood || localIntent?.mood || 'happy',
+    replyLang: aiResp?.lang || detectedLang
+  });
 }
 
-function applyOperations(ops, { aiFallbackWarning = null } = {}) {
+function applyOperations(ops, {
+  aiFallbackWarning = null,
+  companionReply = null,
+  companionMood = 'happy',
+  replyLang = 'en'
+} = {}) {
   const t = today();
   undoSnapshot = {
     entries: cloneEntries(state.entries),
@@ -691,8 +785,15 @@ function applyOperations(ops, { aiFallbackWarning = null } = {}) {
     ? `Done! Lumi ${summaryParts.join('; ')}.`
     : 'All done!';
 
-  playSortedChime();
-  setAssistantUI('done', summaryText);
+  const bubbleMessage = companionReply || summaryText;
+  const finalState = companionMood === 'blush' ? 'blush' : 'done';
+
+  if (finalState === 'blush') playBlushSound();
+  else playSortedChime();
+
+  setAssistantUI(finalState, bubbleMessage);
+  speakReply(bubbleMessage, replyLang);
+
   showBanner(
     aiFallbackWarning ? `${summaryText} (${aiFallbackWarning})` : summaryText,
     { allowUndo: true, warn: Boolean(aiFallbackWarning) }
@@ -1566,6 +1667,7 @@ $('#soundBtn').addEventListener('click', () => {
   setSoundEnabled(next);
   syncSoundBtn();
   if (next) playWakeSound();
+  else silenceLumi();
 });
 $('#themeBtn').addEventListener('click', toggleTheme);
 $('#settingsBtn').addEventListener('click', openSettingsModal);

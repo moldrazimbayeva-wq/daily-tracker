@@ -145,3 +145,77 @@ export function playUndoSound() {
     playTone(ctx, { type: 'sine', startFreq: 493.88, endFreq: 440, delay: 0.08, duration: 0.14, gain: 0.04 });
   } catch (_) {}
 }
+
+/**
+ * Playful shy giggle-chime when Lumi blushes rosy pink/red!
+ */
+export function playBlushSound() {
+  try {
+    const ctx = getContext();
+    if (!ctx) return;
+    const notes = [
+      { f1: 620, f2: 740, d: 0 },
+      { f1: 740, f2: 880, d: 0.075 },
+      { f1: 880, f2: 1046.5, d: 0.15 }
+    ];
+    notes.forEach(({ f1, f2, d }) => {
+      playTone(ctx, { type: 'sine', startFreq: f1, endFreq: f2, delay: d, duration: 0.12, gain: 0.055 });
+      playTone(ctx, { type: 'triangle', startFreq: f2 * 1.5, endFreq: f2 * 1.5, delay: d + 0.01, duration: 0.09, gain: 0.015 });
+    });
+  } catch (_) {}
+}
+
+export function stopLumiSpeech() {
+  try {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+  } catch (_) {}
+}
+
+/**
+ * Speaks Lumi's reply aloud in a sweet, gentle companion voice matching the user's language.
+ */
+export function speakLumiReply(text, langCode = 'en-US', { onStart, onEnd } = {}) {
+  try {
+    if (!isSoundEnabled()) return;
+    if (typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+      return;
+    }
+
+    const clean = String(text || '')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return;
+
+    const synth = window.speechSynthesis;
+    synth.cancel();
+
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = langCode || 'en-US';
+    utter.pitch = 1.15;
+    utter.rate = 1.02;
+    utter.volume = 0.92;
+
+    const voices = synth.getVoices ? synth.getVoices() : [];
+    if (voices.length) {
+      const prefix = String(langCode || 'en').slice(0, 2).toLowerCase();
+      const matching = voices.filter((v) => (v.lang || '').toLowerCase().startsWith(prefix));
+      const preferred =
+        matching.find((v) => /natural|neural|google|samantha|karen|moira|milena|xander|claire/i.test(v.name)) ||
+        matching[0] ||
+        null;
+      if (preferred) utter.voice = preferred;
+    }
+
+    utter.onstart = () => { if (onStart) onStart(); };
+    utter.onend = () => { if (onEnd) onEnd(); };
+    utter.onerror = () => { if (onEnd) onEnd(); };
+
+    synth.speak(utter);
+  } catch (_) {
+    if (onEnd) onEnd();
+  }
+}
+

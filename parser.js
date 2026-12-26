@@ -935,3 +935,422 @@ export async function parseTranscriptWithAI(transcript, areas, existingTodayEntr
   const rawText = (data.content || []).map(c => c.text || '').join('');
   return parseAiOperations(rawText, areas, existingTodayEntries);
 }
+
+/* ---------------- Lumi Companion Chat, Compliments & Multilingual Brain ---------------- */
+
+const KAZAKH_CHAR_RE = /[әғқңөұүһі]/iu;
+const CYRILLIC_RE = /[\u0400-\u04FF]/u;
+
+/**
+ * Lightweight multilingual language detector (en, ru, kk, nl, es, de, fr).
+ */
+export function detectLanguage(text) {
+  const s = String(text || '').trim().toLowerCase();
+  if (!s) return 'en';
+  if (KAZAKH_CHAR_RE.test(s) || /(?:^|[^\p{L}])(?:салем|рахмет|калайсын|жаксы|керемет)(?![\p{L}])/iu.test(s)) {
+    return 'kk';
+  }
+  if (CYRILLIC_RE.test(s)) return 'ru';
+  if (/\b(?:hoi|doei|hoe\s+gaat|dank\s*je|dankjewel|bedankt|lief|schattig|leuk|goedemorgen|goedenavond|fijn)\b/iu.test(s)) {
+    return 'nl';
+  }
+  if (/\b(?:hola|gracias|c[oó]mo\s+est[aá]s|buenos\s+d[ií]as|buenas\s+noches|linda|lindo|bonita|bonito|eres|genial)\b/iu.test(s)) {
+    return 'es';
+  }
+  if (/\b(?:hallo|wie\s+geht|danke|s[uü][sß]|lieb|nett|guten\s+morgen|gute\s+nacht|toll)\b/iu.test(s)) {
+    return 'de';
+  }
+  if (/\b(?:bonjour|salut|merci|[cç]a\s+va|mignon|mignonne|gentil|gentille|bonne\s+nuit|super)\b/iu.test(s)) {
+    return 'fr';
+  }
+  return 'en';
+}
+
+const SPEECH_LANG_MAP = {
+  en: 'en-US',
+  ru: 'ru-RU',
+  kk: 'kk-KZ',
+  nl: 'nl-NL',
+  es: 'es-ES',
+  de: 'de-DE',
+  fr: 'fr-FR'
+};
+
+export function speechLangFor(lang) {
+  return SPEECH_LANG_MAP[lang] || 'en-US';
+}
+
+const COMPLIMENT_RE =
+  /(?:^|[^\p{L}])(?:cute|adorable|sweet|sweetest|kind|kindest|pretty|lovely|beautiful|smart|clever|genius|amazing|awesome|wonderful|best|good\s+(?:job|ghost|buddy|spirit|lumi)|love\s+(?:you|u|lumi)|i\s+like\s+you|you(?:'re|\s+are)\s+(?:the\s+best|so\s+nice|great|helpful|cool|fun)|милая|милый|хорошая|хороший|добрая|добрый|умница|молодец|классная|классный|крутая|супер|люблю\s+тебя|обожаю|ты\s+лучшая|ты\s+лучший|красавица|lief|schattig|geweldig|knap|je\s+bent\s+de\s+beste|linda|lindo|bonita|bonito|incre[ií]ble|te\s+quiero|eres\s+genial|s[uü][sß]|wunderbar|lieb|nett|ich\s+mag\s+dich|mignon|mignonne|adorable|gentil|gentille|je\s+t'aime|керемет|әдемі|жақсысың|сүйкімді)(?![\p{L}])/iu;
+
+const CALL_LUMI_ONLY_RE =
+  /^(?:(?:hey|hi|hello|oh|yo|aww|aww+|heyy+|привет|эй|ой|hoi|hola|hallo|salut|сәлем)[\s,!?.]*)?(?:lumi|луми)(?:[\s,!?.]+(?:lumi|луми))*[\s,!?.]*$/iu;
+
+const HOW_ARE_YOU_RE =
+  /(?:how\s+are\s+you|how['’]s\s+it\s+going|how\s+do\s+you\s+feel|are\s+you\s+(?:ok|okay|good|fine|happy)|what['’]s\s+up|как\s+дела|как\s+ты|как\s+настроение|ты\s+в\s+порядке|hoe\s+gaat\s+het|alles\s+goed|c[oó]mo\s+est[aá]s|qu[eé]\s+tal|wie\s+geht(?:'s|\s+es)|[cç]a\s+va|comment\s+vas|қалайсың|қалың\s+қалай)/iu;
+
+const THANKS_RE =
+  /(?:^|[^\p{L}])(?:thank\s+you|thanks|thx|ty|appreciate\s+it|спасибо|благодарю|рахмет|bedankt|dankjewel|dank\s+je|gracias|danke|merci)(?![\p{L}])/iu;
+
+const GREETING_RE =
+  /^(?:hi|hey|hello|heya|good\s+morning|good\s+afternoon|good\s+evening|good\s+night|morning|bye|goodbye|see\s+you|привет|здравствуй|доброе\s+утро|добрый\s+день|добрый\s+вечер|спокойной\s+ночи|пока|сәлем|қайырлы\s+таң|қайырлы\s+түн|hoi|goedemorgen|goedenavond|doei|hola|buenos\s+d[ií]as|buenas\s+noches|hallo|guten\s+morgen|gute\s+nacht|bonjour|salut|bonne\s+nuit)\b/iu;
+
+const SUMMARY_QUERY_RE =
+  /(?:what\s+did\s+i\s+do|how(?:'s|\s+is)\s+my\s+day|my\s+(?:progress|summary|stats|day\s+so\s+far)|show\s+my\s+day|что\s+я\s+(?:сегодня\s+)?сделал|мой\s+прогресс|как\s+мой\s+день|wat\s+heb\s+ik\s+gedaan|qu[eé]\s+hice\s+hoy|was\s+habe\s+ich\s+gemacht)/iu;
+
+const REPLIES = {
+  blush_compliment: {
+    en: [
+      "Aww, stop it — you're making Lumi turn pink! Thank you, friend!",
+      "Hehe, oh my goodness, I'm blushing! You're the sweetest!",
+      "Lumi is turning totally rosy right now! You're so kind to say that!"
+    ],
+    ru: [
+      'Ой, не смущай меня — Луми вся покраснела! Спасибо, друг!',
+      'Хи-хи, я прямо розовею от радости! Ты такой добрый!',
+      'Ах, спасибо! Луми сейчас просто светится и краснеет!'
+    ],
+    kk: [
+      'Ой, ұялтып жібердің ғой — Луми қызарып кетті! Рахмет, досым!',
+      'Хи-хи, көп рахмет! Луми өте қуанышты!'
+    ],
+    nl: [
+      'Aww, wat lief! Lumi wordt helemaal roze van verlegenheid!',
+      'Hihi, dankjewel! Nu bloost Lumi helemaal!'
+    ],
+    es: [
+      '¡Ay, qué lindo! ¡Haces que Lumi se ponga toda rosita! ¡Gracias!',
+      '¡Jiji, me estoy sonrojando! ¡Eres muy amable!'
+    ],
+    de: [
+      'Aww, hör auf — Lumi wird ganz rosa! Danke, mein Freund!',
+      'Hihi, jetzt werde ich ganz rot! Wie lieb von dir!'
+    ],
+    fr: [
+      'Aww, arrête — tu fais rougir Lumi tout en rose ! Merci !',
+      'Hihi, je rougis ! Tu es tellement gentil !'
+    ]
+  },
+  call_lumi: {
+    en: [
+      "Hehe, yes? Lumi is right here! What's on your mind?",
+      "Ooh, you called me! Lumi is floating right beside you — tell me anything!",
+      "Lumi, Lumi! Hehe, I'm here and glowing! How can I help?"
+    ],
+    ru: [
+      'Хи-хи, да-да! Луми прямо здесь! Что расскажешь?',
+      'Ой, ты меня позвал! Луми рядом — слушаю тебя!'
+    ],
+    kk: [
+      'Хи-хи, иә! Луми осында! Не жаңалық бар?'
+    ],
+    nl: [
+      'Hihi, ja? Lumi is hier! Vertel maar!'
+    ],
+    es: [
+      '¡Jiji, sí! ¡Lumi está aquí mismito! ¿Qué me cuentas?'
+    ],
+    de: [
+      'Hihi, ja? Lumi ist genau hier! Was gibt es Neues?'
+    ],
+    fr: [
+      'Hihi, oui ? Lumi est juste là ! Quoi de neuf ?'
+    ]
+  },
+  how_are_you: {
+    en: [
+      "Lumi is doing wonderfully — feeling light, floaty, and happy! How are you doing today?",
+      "I'm glowing and feeling great! Lumi is always kind and ready for you. How's your day?",
+      "Lumi is fine and floating happily! Tell me how your day is going, friend."
+    ],
+    ru: [
+      'У Луми всё замечательно — парю от радости и вся свечусь! А как у тебя дела?',
+      'Луми в прекрасном настроении! Как проходит твой день, друг?'
+    ],
+    kk: [
+      'Лумиде бәрі керемет, қуанып ұшып жүрмін! Өзің қалайсың, досым?'
+    ],
+    nl: [
+      'Met Lumi gaat het super — lekker licht en vrolijk! Hoe gaat het met jou vandaag?'
+    ],
+    es: [
+      '¡Lumi está súper bien, flotando de alegría! ¿Y tú cómo estás hoy?'
+    ],
+    de: [
+      'Lumi geht es wunderbar — ganz leicht und fröhlich! Wie geht es dir heute?'
+    ],
+    fr: [
+      'Lumi va à merveille — toute légère et joyeuse ! Et toi, comment vas-tu ?'
+    ]
+  },
+  thanks: {
+    en: [
+      "Aww, you're so welcome! Lumi loves helping you.",
+      "Anytime, friend! You're making Lumi smile so big!"
+    ],
+    ru: [
+      'Пожалуйста! Луми всегда рада помочь тебе!',
+      'Не за что, друг! Ты заставляешь Луми улыбаться!'
+    ],
+    kk: ['Оқасы жоқ, досым! Луми саған көмектескенді жақсы көреді!'],
+    nl: ['Graag gedaan! Lumi helpt je supergraag!'],
+    es: ['¡De nada, amigo! ¡A Lumi le encanta ayudarte!'],
+    de: ['Sehr gerne! Lumi hilft dir immer mit Freude!'],
+    fr: ['Avec plaisir ! Lumi adore t’aider !']
+  },
+  greeting: {
+    en: [
+      "Hey there! Lumi is so happy to see you — how's your day going?",
+      "Hi friend! Lumi is glowing and ready whenever you want to chat or log your day."
+    ],
+    ru: [
+      'Привет, друг! Луми так рада тебя видеть! Как твой день?',
+      'Приветик! Луми тут и готова поболтать или записать твои дела.'
+    ],
+    kk: ['Сәлем, досым! Луми сені көргеніне өте қуанышты! Күнің қалай өтіп жатыр?'],
+    nl: ['Hoi! Lumi is zo blij je te zien — hoe is je dag?'],
+    es: ['¡Hola! ¡Lumi está feliz de verte! ¿Cómo va tu día?'],
+    de: ['Hallo! Lumi freut sich so, dich zu sehen — wie läuft dein Tag?'],
+    fr: ['Coucou ! Lumi est ravie de te voir — comment se passe ta journée ?']
+  },
+  goodnight: {
+    en: ["Sweet dreams, friend! Lumi will keep your day tucked safe and sound."],
+    ru: ['Спокойной ночи, друг! Луми бережно сохранит всё за сегодня.'],
+    kk: ['Қайырлы түн, досым! Тәтті түс көр!'],
+    nl: ['Welterusten! Lumi bewaart alles veilig voor morgen.'],
+    es: ['¡Dulces sueños! Lumi cuidará todo tu día.'],
+    de: ['Gute Nacht! Lumi passt gut auf deinen Tag auf.'],
+    fr: ['Bonne nuit ! Lumi garde ta journée bien au chaud.']
+  }
+};
+
+function pickReply(bucket, lang, seed = 0) {
+  const byLang = REPLIES[bucket]?.[lang] || REPLIES[bucket]?.en || ['Lumi is right here!'];
+  return byLang[Math.abs(seed) % byLang.length];
+}
+
+function buildDailySummaryReply(lang, areas, existingTodayEntries) {
+  const areaMap = new Map(areas.map(a => [a.id, a.name]));
+  if (!existingTodayEntries.length) {
+    if (lang === 'ru') return 'Пока за сегодня ничего не записано — расскажи Луми, чем ты занимался!';
+    if (lang === 'kk') return 'Бүгінге әлі ештеңе жазылмаған — Лумиге не істегеніңді айтып бер!';
+    if (lang === 'nl') return 'Je hebt vandaag nog niets gelogd — vertel Lumi maar wat je hebt gedaan!';
+    if (lang === 'es') return 'Aún no has registrado nada hoy — ¡cuéntale a Lumi qué hiciste!';
+    if (lang === 'de') return 'Heute ist noch nichts eingetragen — erzähl Lumi einfach, was du gemacht hast!';
+    if (lang === 'fr') return "Tu n'as encore rien noté aujourd'hui — raconte à Lumi ce que tu as fait !";
+    return "You haven't logged anything yet today — tap Lumi whenever you want to share!";
+  }
+
+  const totalMin = existingTodayEntries.reduce((s, e) => s + (Number(e.min) || 0), 0);
+  const items = existingTodayEntries.slice(0, 4).map(e => {
+    const label = areaMap.get(e.areaId) || e.text;
+    return e.min ? `${label} (${formatMinShort(e.min)})` : label;
+  }).join(', ');
+
+  if (lang === 'ru') {
+    return `Сегодня ты уже записал ${existingTodayEntries.length}: ${items}${totalMin ? ` — всего ${formatMinShort(totalMin)}` : ''}. Луми гордится тобой!`;
+  }
+  if (lang === 'nl') {
+    return `Vandaag heb je al gelogd: ${items}${totalMin ? ` (${formatMinShort(totalMin)} totaal)` : ''}. Lumi is trots op je!`;
+  }
+  return `So far today you logged ${items}${totalMin ? ` — ${formatMinShort(totalMin)} total` : ''}. Lumi is so proud of you!`;
+}
+
+/**
+ * Detects playful companion interactions (calling Lumi, compliments -> blush,
+ * "how are you?", thanks, greetings, or asking for a summary) in multiple languages.
+ * Returns null if the input is purely a habit/activity note.
+ */
+export function detectCompanionIntent(transcript, areas = [], existingTodayEntries = []) {
+  const { text: stripped } = stripTriggerWord(transcript);
+  if (!stripped) return null;
+
+  const lang = detectLanguage(stripped);
+  const seed = stripped.length + existingTodayEntries.length;
+  const hasDur = extractDuration(stripped) != null;
+  const hasWt = extractWeight(stripped) != null;
+  const areaHit = matchArea(stripped, areas);
+  const hasLikelyTask = hasDur || hasWt || areaHit.score >= 2;
+
+  // 1. Asking for today's summary ("what did I do today?")
+  if (SUMMARY_QUERY_RE.test(stripped) && !hasDur) {
+    return {
+      isCompanionOnly: true,
+      mood: 'chat',
+      lang,
+      reply: buildDailySummaryReply(lang, areas, existingTodayEntries)
+    };
+  }
+
+  // 2. Playfully calling Lumi's name ("Lumi Lumi!", "Hey Lumi!")
+  if (CALL_LUMI_ONLY_RE.test(stripped)) {
+    return {
+      isCompanionOnly: true,
+      mood: 'blush',
+      lang,
+      reply: pickReply('call_lumi', lang, seed)
+    };
+  }
+
+  // 3. Compliments & praise -> Casper-like rosy blush!
+  if (COMPLIMENT_RE.test(stripped)) {
+    return {
+      isCompanionOnly: !hasLikelyTask,
+      mood: 'blush',
+      lang,
+      reply: pickReply('blush_compliment', lang, seed)
+    };
+  }
+
+  // 4. "How are you Lumi?"
+  if (HOW_ARE_YOU_RE.test(stripped)) {
+    return {
+      isCompanionOnly: !hasLikelyTask,
+      mood: 'chat',
+      lang,
+      reply: pickReply('how_are_you', lang, seed)
+    };
+  }
+
+  // 5. Thanks -> warm blush!
+  if (THANKS_RE.test(stripped) && !hasLikelyTask) {
+    return {
+      isCompanionOnly: true,
+      mood: 'blush',
+      lang,
+      reply: pickReply('thanks', lang, seed)
+    };
+  }
+
+  // 6. Simple greeting / good night (only when not accompanied by a task)
+  if (GREETING_RE.test(stripped) && !hasLikelyTask && stripped.split(/\s+/).length <= 5) {
+    const isNight = /good\s+night|спокойной\s+ночи|қайырлы\s+түн|welterusten|buenas\s+noches|gute\s+nacht|bonne\s+nuit/iu.test(stripped);
+    return {
+      isCompanionOnly: true,
+      mood: 'chat',
+      lang,
+      reply: pickReply(isNight ? 'goodnight' : 'greeting', lang, seed)
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Builds an upgraded AI companion prompt so Claude can respond warmly in any language,
+ * blush on compliments, answer questions, AND log/update/delete tracker entries in one pass.
+ */
+export function buildCompanionAiPrompt(transcript, areas = [], existingTodayEntries = []) {
+  const areasList = areas.length
+    ? areas.map(a => `- id: "${a.id}", name: "${a.name}"${a.description ? `, hints: "${a.description}"` : ''}${a.tracksWeight ? ' (tracks body weight kg)' : ''}`).join('\n')
+    : '(No focus areas created yet. Put any logged activities in "__inbox__" with a helpful suggestedAreaName.)';
+
+  const existingList = existingTodayEntries.length
+    ? existingTodayEntries.map(e => {
+        const areaName = areas.find(a => a.id === e.areaId)?.name || 'Other / Inbox';
+        return `- id: "${e.id}", areaId: "${e.areaId}" (${areaName}), text: "${e.text}", min: ${e.min ?? 'null'}, kg: ${e.kg ?? 'null'}`;
+      }).join('\n')
+    : '(None logged yet today.)';
+
+  return `You are Lumi, a sweet, playful, kind Casper-inspired friendly ghost companion and personal daily tracker assistant.
+You understand EVERY language and always reply in the exact same language as the user.
+
+USER'S CUSTOM FOCUS AREAS:
+${areasList}
+
+ENTRIES ALREADY LOGGED TODAY:
+${existingList}
+
+Return ONLY a single valid JSON object (no markdown fences, no extra text) with these exact keys:
+{
+  "reply": "Short, warm, kind, playful 1-2 sentence reply from Lumi in the user's language (suitable to speak aloud).",
+  "mood": "blush" | "happy" | "chat",
+  "lang": "2-letter ISO language code of the user's message, e.g. en, ru, kk, nl, es, de, fr",
+  "operations": [ ...tracker operations, or [] if the user is only chatting/complimenting/asking a question... ]
+}
+
+RULES:
+- Set "mood" to "blush" whenever the user compliments Lumi, praises Lumi, says thank you sweetly, or playfully calls "Lumi Lumi!".
+- Set "mood" to "chat" when chatting, greeting, or answering a question with no new tracker operations.
+- Set "mood" to "happy" when logging or updating activities.
+- Each item in "operations" must have keys:
+  "action": "add" | "update" | "delete",
+  "targetId": existing entry id string (for "update"/"delete") or null,
+  "areaId": matching focus area id or "${INBOX_ID}",
+  "suggestedAreaName": short 1-3 word suggested area name ONLY when areaId is "${INBOX_ID}" else null,
+  "text": concise clean activity summary in the user's language (no retracted durations or filler),
+  "min": integer minutes or null,
+  "kg": body weight number or null,
+  "note": short update note or null.
+- Resolve mid-sentence and follow-up self-corrections by updating the existing entry instead of duplicating.
+- If the user is only chatting (e.g. "How are you Lumi?", "You're so cute Lumi!", "Lumi Lumi"), set "operations": [] so nothing is falsely added to the tracker!
+
+USER MESSAGE:
+${transcript}`;
+}
+
+export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntries = []) {
+  const cleaned = String(rawText || '').replace(/```json|```/gi, '').trim();
+  const objStart = cleaned.indexOf('{');
+  const objEnd = cleaned.lastIndexOf('}');
+  const arrStart = cleaned.indexOf('[');
+
+  // Support either new object format { reply, mood, lang, operations } or legacy array format
+  if (objStart >= 0 && objEnd > objStart && (arrStart < 0 || objStart < arrStart)) {
+    const parsed = JSON.parse(cleaned.slice(objStart, objEnd + 1));
+    const opsRaw = Array.isArray(parsed.operations) ? parsed.operations : [];
+    const operations = opsRaw.length
+      ? parseAiOperations(JSON.stringify(opsRaw), areas, existingTodayEntries)
+      : [];
+    const mood = ['blush', 'happy', 'chat'].includes(parsed.mood)
+      ? parsed.mood
+      : (operations.length ? 'happy' : 'chat');
+    return {
+      reply: parsed.reply ? String(parsed.reply).trim() : null,
+      mood,
+      lang: typeof parsed.lang === 'string' ? parsed.lang.slice(0, 5).toLowerCase() : detectLanguage(parsed.reply || ''),
+      operations
+    };
+  }
+
+  const operations = parseAiOperations(cleaned, areas, existingTodayEntries);
+  return { reply: null, mood: 'happy', lang: 'en', operations };
+}
+
+export async function askLumiWithAI(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch) {
+  if (!apiKey) return null;
+  const { text: stripped } = stripTriggerWord(transcript);
+  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', operations: [] };
+
+  const prompt = buildCompanionAiPrompt(stripped, areas, existingTodayEntries);
+  const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: DEFAULT_AI_MODEL,
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.error?.message) detail = errBody.error.message;
+    } catch (_) {}
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
+  }
+
+  const data = await res.json();
+  const rawText = (data.content || []).map(c => c.text || '').join('');
+  return parseAiCompanionResponse(rawText, areas, existingTodayEntries);
+}
+
