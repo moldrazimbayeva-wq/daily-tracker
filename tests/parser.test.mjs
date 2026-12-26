@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  INBOX_ID,
+  stripTriggerWord,
+  extractDuration,
+  parseTranscriptLocal,
+  buildAiPrompt,
+  parseAiOperations
+} from '../parser.js';
+
+const USER_AREAS = [
+  { id: 'area_fit', name: 'Fitness', description: 'workout, gym, run, walk, yoga', tracksWeight: true },
+  { id: 'area_study', name: 'Study', description: 'courses, homework, reading notes', tracksWeight: false },
+  { id: 'area_work', name: 'Work', description: 'meetings, emails, project', tracksWeight: false },
+  { id: 'area_personal', name: 'Personal', description: 'family, friends, chores', tracksWeight: false }
+];
+
+test('stripTriggerWord removes trailing "sorted" variants without breaking mid-sentence usage', () => {
+  assert.deepEqual(
+    stripTriggerWord('I did fitness for 1 hour sorted'),
+    { triggered: true, text: 'I did fitness for 1 hour' }
+  );
+  assert.deepEqual(
+    stripTriggerWord('I did fitness for 1 hour, all sorted!'),
+    { triggered: true, text: 'I did fitness for 1 hour' }
+  );
+  assert.deepEqual(
+    stripTriggerWord('I sorted my emails for 30 minutes'),
+    { triggered: false, text: 'I sorted my emails for 30 minutes' }
+  );
+  assert.deepEqual(
+    stripTriggerWord('I sorted my emails for 30 minutes sorted.'),
+    { triggered: true, text: 'I sorted my emails for 30 minutes' }
+  );
+});
+
+test('extractDuration parses spoken words, digits, compound durations, and Russian phrases', () => {
+  assert.equal(extractDuration('one hour'), 60);
+  assert.equal(extractDuration('two hours'), 120);
+  assert.equal(extractDuration('forty-five minutes'), 45);
+  assert.equal(extractDuration('half an hour'), 30);
+  assert.equal(extractDuration('an hour and a half'), 90);
+  assert.equal(extractDuration('1 hour and 30 minutes'), 90);
+  assert.equal(extractDuration('two hours and fifteen minutes'), 135);
+  assert.equal(extractDuration('2.5 hours'), 150);
+  assert.equal(extractDuration('полтора часа'), 90);
+  assert.equal(extractDuration('полчаса'), 30);
+  assert.equal(extractDuration('2 часа'), 120);
+});
+
+test('mid-sentence self-correction: exact user example resolves to a single 2h Fitness entry', () => {
+  const ops = parseTranscriptLocal(
+    "I did fitness for one hour... oh sorry, I didn't do one hour, it was two hours sorted",
+    USER_AREAS,
+    []
+  );
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].action, 'add');
+  assert.equal(ops[0].areaId, 'area_fit');
+  assert.equal(ops[0].min, 120);
+  assert.doesNotMatch(ops[0].text, /one hour|sorry/i);
+});
+
+test('multi-activity transcript splits cleanly without splitting compound durations', () => {
+  const ops = parseTranscriptLocal(
+    'I did gym for 1 hour and 30 minutes, studied Spanish for forty-five minutes, and had a work meeting for 30 min sorted',
+    USER_AREAS,
+    []
+  );
+  assert.equal(ops.length, 3);
+  assert.equal(ops[0].areaId, 'area_fit');
+  assert.equal(ops[0].min, 90);
+  assert.equal(ops[1].areaId, 'area_study');
+  assert.equal(ops[1].min, 45);
+  assert.equal(ops[2].areaId, 'area_work');
+  assert.equal(ops[2].min, 30);
+});
+
+test('comma-separated short keywords in area descriptions still match (gym, run, walk)', () => {
+  const ops = parseTranscriptLocal('Went for a quick run for 25 minutes', USER_AREAS, []);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].areaId, 'area_fit');
+  assert.equal(ops[0].min, 25);
+});
+
+test('follow-up self-correction updates existing logged entry instead of duplicating', () => {
+  const existingToday = [
+    { id: 'ent_1', areaId: 'area_fit', text: 'Fitness', min: 60, kg: null },
+    { id: 'ent_2', areaId: 'area_study', text: 'Studied AI', min: 45, kg: null }
+  ];
+
+  // Follow-up mentioning area + negated time
+  const ops1 = parseTranscriptLocal(
+    "Oh sorry, I didn't do one hour of fitness, it was two hours sorted",
+    USER_AREAS,
+    existingToday
+  );
+  assert.equal(ops1.length, 1);
+  assert.equal(ops1[0].action, 'update');
+  assert.equal(ops1[0].targetId, 'ent_1');
+  assert.equal(ops1[0].areaId, 'area_fit');
+  assert.equal(ops1[0].min, 120);
+
+  // Follow-up referencing only the negated duration ("didn't do one hour, it was two hours")
+  const ops2 = parseTranscriptLocal(
+    "Sorry, I didn't do one hour, it was two hours",
+    USER_AREAS,
+    existingToday
+  );
+  assert.equal(ops2.length, 1);
+  assert.equal(ops2[0].action, 'update');
+  assert.equal(ops2[0].targetId, 'ent_1');
+  assert.equal(ops2[0].min, 120);
+
+  // Follow-up inline "from X to Y"
+  const ops3 = parseTranscriptLocal(
+    'Change fitness from 1 hour to 90 minutes',
+    USER_AREAS,
+    existingToday
+  );
+  assert.equal(ops3.length, 1);
+  assert.equal(ops3[0].action, 'update');
+  assert.equal(ops3[0].targetId, 'ent_1');
+  assert.equal(ops3[0].min, 90);
+});
+
+test('follow-up retraction deletes existing logged entry', () => {
+  const existingToday = [
+    { id: 'ent_1', areaId: 'area_fit', text: 'Fitness', min: 60, kg: null }
+  ];
+  const ops = parseTranscriptLocal("Actually I didn't do fitness today", USER_AREAS, existingToday);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].action, 'delete');
+  assert.equal(ops[0].targetId, 'ent_1');
+});
+
+test('uncategorized activity lands in Other / Inbox with suggested focus area name', () => {
+  const ops = parseTranscriptLocal('I practised guitar for 40 minutes sorted', USER_AREAS, []);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].action, 'add');
+  assert.equal(ops[0].areaId, INBOX_ID);
+  assert.equal(ops[0].min, 40);
+  assert.equal(ops[0].suggestedAreaName, 'Guitar');
+});
+
+test('completely empty focus areas sends spoken items cleanly to Inbox', () => {
+  const ops = parseTranscriptLocal('I did yoga for 30 minutes and read a book for 20 minutes', [], []);
+  assert.equal(ops.length, 2);
+  assert.equal(ops[0].areaId, INBOX_ID);
+  assert.equal(ops[0].min, 30);
+  assert.equal(ops[1].areaId, INBOX_ID);
+  assert.equal(ops[1].min, 20);
+});
+
+test('AI prompt includes custom focus areas and existing entries, and parseAiOperations validates output', () => {
+  const existing = [{ id: 'ent_1', areaId: 'area_fit', text: 'Fitness', min: 60, kg: null }];
+  const prompt = buildAiPrompt('oh sorry fitness was 2 hours and guitar 30 min', USER_AREAS, existing);
+  assert.match(prompt, /area_fit/);
+  assert.match(prompt, /ent_1/);
+  assert.match(prompt, /__inbox__/);
+
+  const rawAiResponse = '```json\n[{"action":"update","targetId":"ent_1","areaId":"area_fit","suggestedAreaName":null,"text":"Fitness","min":120,"kg":null,"note":"Updated 1h to 2h"},{"action":"add","targetId":null,"areaId":"__inbox__","suggestedAreaName":"Guitar","text":"Practised guitar","min":30,"kg":null,"note":null}]\n```';
+  const parsed = parseAiOperations(rawAiResponse, USER_AREAS, existing);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].action, 'update');
+  assert.equal(parsed[0].targetId, 'ent_1');
+  assert.equal(parsed[0].min, 120);
+  assert.equal(parsed[1].action, 'add');
+  assert.equal(parsed[1].areaId, INBOX_ID);
+  assert.equal(parsed[1].suggestedAreaName, 'Guitar');
+});
+
+test('mid-sentence category switch and Russian self-correction both resolve cleanly', () => {
+  const ops1 = parseTranscriptLocal('I did work for 1 hour, actually no, that was study', USER_AREAS, []);
+  assert.equal(ops1.length, 1);
+  assert.equal(ops1[0].areaId, 'area_study');
+  assert.equal(ops1[0].min, 60);
+
+  const ops2 = parseTranscriptLocal('Занимался фитнесом 1 час, нет, 2 часа', USER_AREAS, []);
+  assert.equal(ops2.length, 1);
+  assert.equal(ops2[0].areaId, 'area_fit');
+  assert.equal(ops2[0].min, 120);
+});
+
