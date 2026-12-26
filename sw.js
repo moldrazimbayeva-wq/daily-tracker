@@ -1,10 +1,11 @@
-const CACHE_NAME = 'daily-tracker-v4';
+const CACHE_NAME = 'lumi-v5';
 const PRECACHE_ASSETS = [
   './',
   'index.html',
   'styles.css',
   'app.js',
   'parser.js',
+  'sounds.js',
   'manifest.webmanifest',
   'icon-192.png',
   'icon-512.png'

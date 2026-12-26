@@ -5,6 +5,15 @@ import {
   stripTriggerWord,
   suggestAreaName
 } from './parser.js';
+import {
+  isSoundEnabled,
+  setSoundEnabled,
+  playWakeSound,
+  playSoftPop,
+  playTidySound,
+  playSortedChime,
+  playUndoSound
+} from './sounds.js';
 
 const STORAGE_KEY = 'daily-tracker-v3';
 const LEGACY_KEYS = ['tracker-v1', 'daily-tracker-v2'];
@@ -237,8 +246,8 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
     sortedBtn.disabled = false;
   } else {
     hint.innerHTML = hintHtml || (SpeechRec
-      ? 'Tap me to talk, or type below — end with <strong>"sorted"</strong>.'
-      : 'Type what you did today, then tap <strong>Sorted ✓</strong>.');
+      ? '<span>Tap me to talk, or type below — end with <strong>"sorted"</strong>.</span>'
+      : '<span>Type what you did today, then tap <strong>Sorted ✓</strong>.</span>');
     tidyBar.hidden = true;
     sortedBtn.disabled = false;
   }
@@ -246,9 +255,9 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
 
 function defaultIdleBubble() {
   if (!state.areas.length) {
-    return 'Hi! Add your first section below — or tap me and tell me about your day.';
+    return "Hi, I'm Lumi! Add your first section below — or tap me and tell me about your day.";
   }
-  return 'Tap me and tell me what you did today.';
+  return "Hi! Tap me and tell me what you did today.";
 }
 
 function showBanner(text, { allowUndo = false, warn = false } = {}) {
@@ -340,16 +349,19 @@ function triggerSortFromVoice(cleanedFullText) {
 
 function startListening() {
   if (!SpeechRec) {
+    playSoftPop();
     setAssistantUI('error', 'Voice capture isn’t supported in this browser — you can type below instead!');
     $('#say').focus();
     return;
   }
   if (assistantState === 'processing') return;
   if (isListening) {
+    playSoftPop();
     stopListening({ flush: true, resetToIdle: true });
     return;
   }
 
+  playWakeSound();
   hideBanner();
   intentionalStop = false;
   interimTranscript = '';
@@ -474,12 +486,14 @@ async function handleSort() {
   const { text: cleanedText } = stripTriggerWord(rawText);
 
   if (!cleanedText) {
+    playSoftPop();
     setAssistantUI('idle', 'Tell me what you did today first, then say "sorted" or tap Sorted ✓.');
     return;
   }
 
   $('#say').value = cleanedText;
   hideBanner();
+  playTidySound();
   setAssistantUI('processing', 'Tidying up and putting everything in place...');
 
   const t = today();
@@ -595,6 +609,7 @@ function applyOperations(ops, { aiFallbackWarning = null } = {}) {
     ? `All sorted — ${summaryParts.join('; ')}.`
     : 'All sorted!';
 
+  playSortedChime();
   setAssistantUI('done', summaryText);
   showBanner(
     aiFallbackWarning ? `${summaryText} (${aiFallbackWarning})` : summaryText,
@@ -604,6 +619,7 @@ function applyOperations(ops, { aiFallbackWarning = null } = {}) {
 
 function handleUndo() {
   if (!undoSnapshot) return;
+  playUndoSound();
   state.entries = cloneEntries(undoSnapshot.entries);
   state.areas = cloneAreas(undoSnapshot.areas);
   state.ticks = { ...undoSnapshot.ticks };
@@ -1438,6 +1454,21 @@ window.addEventListener('popstate', () => {
 });
 
 // Settings Modal & Header Actions
+function syncSoundBtn() {
+  const on = isSoundEnabled();
+  const btn = $('#soundBtn');
+  if (!btn) return;
+  btn.textContent = on ? '🔊' : '🔇';
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.title = on ? 'Lumi sounds: on' : 'Lumi sounds: muted';
+}
+
+$('#soundBtn').addEventListener('click', () => {
+  const next = !isSoundEnabled();
+  setSoundEnabled(next);
+  syncSoundBtn();
+  if (next) playWakeSound();
+});
 $('#themeBtn').addEventListener('click', toggleTheme);
 $('#settingsBtn').addEventListener('click', openSettingsModal);
 $('#closeSettingsModal').addEventListener('click', closeSettingsModal);
@@ -1485,7 +1516,7 @@ $('#exportBtn').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = `daily-tracker-backup-${today()}.json`;
+  link.download = `lumi-backup-${today()}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   try { localStorage.setItem(BACKUP_TS_STORAGE, new Date().toISOString()); } catch (_) {}
@@ -1514,7 +1545,7 @@ $('#importInput').addEventListener('change', async (e) => {
     render();
     $('#settingsMsg').textContent = 'Backup restored.';
   } catch (_) {
-    $('#settingsMsg').textContent = 'That file does not look like a valid Daily Tracker backup.';
+    $('#settingsMsg').textContent = 'That file does not look like a valid Lumi backup.';
   }
   e.target.value = '';
 });
@@ -1522,6 +1553,7 @@ $('#importInput').addEventListener('change', async (e) => {
 $('#resetDataBtn').addEventListener('click', () => {
   const ok = confirm('Clear all focus areas and logged entries from this browser? This cannot be undone unless you downloaded a backup.');
   if (!ok) return;
+  playUndoSound();
   state = emptyState();
   undoSnapshot = null;
   recentlyUpdatedIds = new Set();
@@ -1555,5 +1587,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
+syncSoundBtn();
 setAssistantUI('idle', defaultIdleBubble());
 render();

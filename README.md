@@ -1,34 +1,26 @@
-# Daily Tracker
+# Lumi
 
-A private, shareable daily tracker with a friendly voice assistant, custom focus areas, smart categorization, and automatic self-correction.
+A private, shareable daily tracker powered by **Lumi**, a friendly floating voice companion with smart categorization, automatic self-correction, and gentle character sounds.
 
 ## Features
 
-- **Fresh, private empty start**: Every person who opens the app gets a clean, empty dashboard stored privately in their own browser's `localStorage`—no pre-filled categories, no accounts, no servers.
-- **Cute animated voice assistant**: Tap the companion orb to speak, watch live words appear in real time, and end with the trigger word **"sorted"** (or click **Sorted ✓**) to automatically organize your day.
-- **Smart categorization & Other / Inbox**: Activities are sorted into your custom focus areas with durations and details. Anything that doesn't fit an existing area lands in **Other / Inbox**, where you can move it or turn it into a new focus area in one click.
-- **Automatic self-correction**: Correct yourself mid-sentence (*"I did fitness for one hour... oh sorry, I didn't do one hour, it was two hours"*) or in a follow-up voice note, and the app updates the existing entry instead of creating duplicates.
-- **Offline PWA & backups**: Installable on iOS and Android home screens, with JSON backup download/restore and light/dark themes.
+- **Create Your Daily Space (Empty Fresh Start)**: Everyone who opens Lumi gets a completely empty, private dashboard stored locally in their browser (`localStorage`). Add only the sections you care about and delete any section anytime (with Undo).
+- **Lumi Floating Ghost Companion**: A glowing, *Casper*-inspired little spirit with big sparkling eyes, smooth floating & waving animations, gentle offline Web Audio companion chimes (toggleable with `🔊`/`🔇`), live spoken words, and a joyful upward flight when everything is sorted.
+- **Hands-free `"sorted"` Trigger**: Speak naturally and end with **"sorted"** (or tap **Sorted ✓**) to organize your day automatically.
+- **Smart Categorization, Self-Correction & Other / Inbox**: Mid-sentence and follow-up corrections automatically update existing entries instead of creating duplicates. Anything outside your sections lands in **Other / Inbox**, where you can turn it into a new section in one click.
+- **Offline PWA & Backups**: Installable on iOS and Android home screens, with JSON backup/restore and light/dark themes.
 
 ## Run locally
-
-Serve the folder with any static HTTP server (ES modules require HTTP rather than `file://`):
 
 ```bash
 python3 -m http.server 8000
 ```
-
-Then open `http://localhost:8000`.
 
 ## Run tests
 
 ```bash
 node --test tests/parser.test.mjs
 ```
-
-## Optional AI sorting
-
-Smart local categorization and self-correction work out of the box with no API key. For Claude-powered sorting in any language, open **Settings (⚙️)** and paste an Anthropic API key (stored only in your browser and sent directly to `api.anthropic.com`).
 
 ## License
 

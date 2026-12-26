@@ -1,7 +1,7 @@
 {
-  "name": "Daily Tracker",
-  "short_name": "Tracker",
-  "description": "A private, voice-powered daily tracker with custom focus areas and automatic self-correction.",
+  "name": "Lumi",
+  "short_name": "Lumi",
+  "description": "Lumi is your friendly, private voice companion for organizing your day.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
