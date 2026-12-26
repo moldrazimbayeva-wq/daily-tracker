@@ -6,7 +6,10 @@ import {
   extractDuration,
   parseTranscriptLocal,
   buildAiPrompt,
-  parseAiOperations
+  parseAiOperations,
+  detectLanguage,
+  detectCompanionIntent,
+  parseAiCompanionResponse
 } from '../parser.js';
 
 const USER_AREAS = [
@@ -182,4 +185,62 @@ test('mid-sentence category switch and Russian self-correction both resolve clea
   assert.equal(ops2[0].areaId, 'area_fit');
   assert.equal(ops2[0].min, 120);
 });
+
+test('detectLanguage identifies English, Russian, Kazakh, Dutch, Spanish, German, and French', () => {
+  assert.equal(detectLanguage('How are you Lumi?'), 'en');
+  assert.equal(detectLanguage('Привет Луми, как дела?'), 'ru');
+  assert.equal(detectLanguage('Сәлем Луми, қалайсың?'), 'kk');
+  assert.equal(detectLanguage('Hoi Lumi, je bent zo lief!'), 'nl');
+  assert.equal(detectLanguage('Hola Lumi, gracias!'), 'es');
+  assert.equal(detectLanguage('Hallo Lumi, du bist süß!'), 'de');
+  assert.equal(detectLanguage('Bonjour Lumi, merci!'), 'fr');
+});
+
+test('detectCompanionIntent triggers blush on compliments and calling Lumi, and chats warmly in user language', () => {
+  const blush1 = detectCompanionIntent('Lumi you are so cute and kind!', USER_AREAS, []);
+  assert.equal(blush1.isCompanionOnly, true);
+  assert.equal(blush1.mood, 'blush');
+  assert.equal(blush1.lang, 'en');
+
+  const call = detectCompanionIntent('Lumi Lumi!', USER_AREAS, []);
+  assert.equal(call.isCompanionOnly, true);
+  assert.equal(call.mood, 'blush');
+
+  const howRu = detectCompanionIntent('Луми, как дела?', USER_AREAS, []);
+  assert.equal(howRu.isCompanionOnly, true);
+  assert.equal(howRu.mood, 'chat');
+  assert.equal(howRu.lang, 'ru');
+
+  const mixed = detectCompanionIntent('You are so sweet Lumi, I did fitness for 1 hour', USER_AREAS, []);
+  assert.equal(mixed.isCompanionOnly, false);
+  assert.equal(mixed.mood, 'blush');
+
+  const pureTask = detectCompanionIntent('I did fitness for 1 hour', USER_AREAS, []);
+  assert.equal(pureTask, null);
+});
+
+test('detectCompanionIntent answers daily progress queries using real logged entries', () => {
+  const existing = [{ id: 'ent_1', areaId: 'area_fit', text: 'Fitness', min: 120, kg: null }];
+  const summary = detectCompanionIntent('What did I do today?', USER_AREAS, existing);
+  assert.equal(summary.isCompanionOnly, true);
+  assert.equal(summary.mood, 'chat');
+  assert.match(summary.reply, /Fitness/);
+  assert.match(summary.reply, /2h/);
+});
+
+test('parseAiCompanionResponse parses companion reply, blush mood, language, and operations', () => {
+  const raw = JSON.stringify({
+    reply: 'Aww, thank you! I saved your workout too!',
+    mood: 'blush',
+    lang: 'en',
+    operations: [{ action: 'add', targetId: null, areaId: 'area_fit', suggestedAreaName: null, text: 'Fitness', min: 60, kg: null, note: null }]
+  });
+  const parsed = parseAiCompanionResponse(raw, USER_AREAS, []);
+  assert.equal(parsed.mood, 'blush');
+  assert.equal(parsed.lang, 'en');
+  assert.match(parsed.reply, /thank you/i);
+  assert.equal(parsed.operations.length, 1);
+  assert.equal(parsed.operations[0].min, 60);
+});
+
 
