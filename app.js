@@ -156,22 +156,10 @@ function normalizeState(raw) {
 
 function loadState() {
   try {
-    const v2 = localStorage.getItem(STORAGE_KEY);
-    if (v2) return normalizeState(JSON.parse(v2));
-
-    const v1 = localStorage.getItem(LEGACY_KEY);
-    if (v1) {
-      const parsed = JSON.parse(v1);
-      // Only migrate legacy v1 data if the user actually logged real entries before;
-      // otherwise start with a completely empty, fresh dashboard.
-      if (Array.isArray(parsed.entries) && parsed.entries.length) {
-        const migrated = normalizeState(parsed);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-        return migrated;
-      }
-    }
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) return normalizeState(JSON.parse(saved));
   } catch (_) {}
-  // Completely empty initial state for every new user
+  // Completely empty default state — everyone starts fresh and creates their own sections
   return emptyState();
 }
 
@@ -258,7 +246,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
 
 function defaultIdleBubble() {
   if (!state.areas.length) {
-    return 'Hi! Create a focus area below — or just tap me and tell me about your day.';
+    return 'Hi! Add your first section below — or tap me and tell me about your day.';
   }
   return 'Tap me and tell me what you did today.';
 }
