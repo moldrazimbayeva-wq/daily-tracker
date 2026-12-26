@@ -243,6 +243,16 @@ select:focus-visible {
   border-color: var(--listen);
 }
 
+.btn.danger-solid {
+  background: var(--listen);
+  color: #ffffff;
+  border-color: var(--listen);
+}
+
+.btn.danger-solid:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+
 .sub {
   color: var(--mut);
   font-size: 13.5px;
@@ -710,6 +720,33 @@ select:focus-visible {
 .area-card.done .area-stat {
   color: var(--tx);
   font-weight: 500;
+}
+
+.area-del {
+  width: 36px;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--mut);
+  font-size: 18px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  opacity: 0.65;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.area-del:hover {
+  opacity: 1;
+  color: var(--listen);
+  background: var(--listen-soft);
+}
+
+.detail-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
 }
 
 /* Other / Inbox Section */

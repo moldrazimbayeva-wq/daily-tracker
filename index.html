@@ -236,6 +236,26 @@
     </div>
   </div>
 
+  <!-- Delete Focus Area Modal -->
+  <div class="modal-backdrop" id="deleteAreaModal" hidden role="dialog" aria-modal="true" aria-labelledby="deleteAreaTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="deleteAreaTitle">Delete focus area</h2>
+        <button class="icon-btn" id="closeDeleteAreaModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <p id="deleteAreaPrompt" style="margin: 0 0 10px; font-weight: 500;"></p>
+      <div class="sub" id="deleteAreaStats" style="margin-bottom: 14px;"></div>
+      <label class="check-row" id="deleteKeepWrap" style="margin-bottom: 18px;">
+        <input id="deleteKeepInbox" type="checkbox">
+        <span>Keep past entries in Other / Inbox</span>
+      </label>
+      <div class="form-row" style="justify-content: flex-end;">
+        <button class="btn" id="cancelDeleteArea" type="button">Cancel</button>
+        <button class="btn danger-solid" id="confirmDeleteAreaBtn" type="button">Delete section</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Settings Modal -->
   <div class="modal-backdrop" id="settingsModal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-card">

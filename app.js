@@ -162,9 +162,9 @@ function loadState() {
     const v1 = localStorage.getItem(LEGACY_KEY);
     if (v1) {
       const parsed = JSON.parse(v1);
-      // Only migrate if the user actually had areas or entries saved previously
-      if ((Array.isArray(parsed.areas) && parsed.areas.length) ||
-          (Array.isArray(parsed.entries) && parsed.entries.length)) {
+      // Only migrate legacy v1 data if the user actually logged real entries before;
+      // otherwise start with a completely empty, fresh dashboard.
+      if (Array.isArray(parsed.entries) && parsed.entries.length) {
         const migrated = normalizeState(parsed);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
         return migrated;
@@ -814,6 +814,7 @@ function renderHome() {
           <span class="area-name">${a.icon} ${esc(a.name)}</span>
           <span class="area-stat">${esc(todayLabel)} · ${esc(weekText(a.id))}${esc(goalTxt)}</span>
         </button>
+        <button class="area-del" type="button" data-delete-area="${esc(a.id)}" aria-label="Delete ${esc(a.name)}" title="Delete section">×</button>
       </div>`;
     }).join('');
   } else {
@@ -913,7 +914,10 @@ function renderDetail() {
     .slice(0, 12);
 
   $('#detail').innerHTML = `
-    <button class="btn sm" id="detailBack" type="button">← Back</button>
+    <div class="detail-topbar">
+      <button class="btn sm" id="detailBack" type="button">← Back</button>
+      <button class="btn sm danger" id="detailDeleteTop" type="button">Delete section</button>
+    </div>
     <h1 style="margin-top: 14px;">${area.icon} ${esc(area.name)}</h1>
     ${area.description ? `<div class="sub" style="margin-top: 4px;">Keywords: ${esc(area.description)}</div>` : ''}
 
@@ -967,7 +971,7 @@ function renderDetail() {
     <div class="form-row" style="margin-top: 12px;">
       <button class="btn sm" id="moveAreaUp" type="button">↑ Move up</button>
       <button class="btn sm" id="moveAreaDown" type="button">↓ Move down</button>
-      <button class="btn sm danger" id="removeAreaBtn" type="button">Remove area</button>
+      <button class="btn sm danger" id="removeAreaBtn" type="button">Delete section</button>
     </div>
   `;
 }
@@ -1199,8 +1203,92 @@ $('#areaForm').addEventListener('submit', (e) => {
   if (assistantState === 'idle') setAssistantUI('idle', defaultIdleBubble());
 });
 
-// Focus area cards click (tick or open detail)
+// Delete Focus Area Modal helpers
+let pendingDeleteAreaId = null;
+
+function openDeleteAreaModal(areaId) {
+  const area = state.areas.find((a) => a.id === areaId);
+  if (!area) return;
+  pendingDeleteAreaId = areaId;
+
+  const entryCount = state.entries.filter((e) => e.areaId === areaId).length;
+  $('#deleteAreaPrompt').textContent = `Delete ${area.icon} "${area.name}"?`;
+  $('#deleteAreaStats').textContent = entryCount
+    ? `This section has ${entryCount} logged ${entryCount === 1 ? 'entry' : 'entries'}. You can undo right away if you change your mind.`
+    : 'This section has no logged entries yet. You can undo right away if you change your mind.';
+  $('#deleteKeepInbox').checked = false;
+  $('#deleteKeepWrap').hidden = entryCount === 0;
+  $('#deleteAreaModal').hidden = false;
+}
+
+function closeDeleteAreaModal() {
+  pendingDeleteAreaId = null;
+  $('#deleteAreaModal').hidden = true;
+}
+
+function confirmDeleteArea() {
+  if (!pendingDeleteAreaId) return;
+  const areaId = pendingDeleteAreaId;
+  const area = state.areas.find((a) => a.id === areaId);
+  if (!area) {
+    closeDeleteAreaModal();
+    return;
+  }
+
+  const keepInInbox = $('#deleteKeepInbox').checked;
+  undoSnapshot = {
+    entries: cloneEntries(state.entries),
+    areas: cloneAreas(state.areas),
+    ticks: { ...state.ticks }
+  };
+
+  state.areas = state.areas.filter((a) => a.id !== areaId);
+  if (keepInInbox) {
+    for (const entry of state.entries) {
+      if (entry.areaId === areaId) {
+        entry.areaId = INBOX_ID;
+        entry.suggestedAreaName = area.name;
+      }
+    }
+  } else {
+    state.entries = state.entries.filter((e) => e.areaId !== areaId);
+  }
+  for (const key of Object.keys(state.ticks)) {
+    if (key.endsWith(`|${areaId}`)) delete state.ticks[key];
+  }
+
+  const wasOpen = openAreaId === areaId;
+  closeDeleteAreaModal();
+  saveState();
+  if (wasOpen) {
+    closeDetail();
+    if (history.state && history.state.detail) history.back();
+  } else {
+    render();
+  }
+  if (assistantState === 'idle') setAssistantUI('idle', defaultIdleBubble());
+  showBanner(
+    keepInInbox
+      ? `Deleted "${area.name}" and kept its entries in Other / Inbox.`
+      : `Deleted "${area.name}".`,
+    { allowUndo: true }
+  );
+}
+
+$('#closeDeleteAreaModal').addEventListener('click', closeDeleteAreaModal);
+$('#cancelDeleteArea').addEventListener('click', closeDeleteAreaModal);
+$('#confirmDeleteAreaBtn').addEventListener('click', confirmDeleteArea);
+$('#deleteAreaModal').addEventListener('click', (e) => {
+  if (e.target === $('#deleteAreaModal')) closeDeleteAreaModal();
+});
+
+// Focus area cards click (tick, open detail, or delete section)
 $('#areasGrid').addEventListener('click', (e) => {
+  const delBtn = e.target.closest('[data-delete-area]');
+  if (delBtn) {
+    openDeleteAreaModal(delBtn.dataset.deleteArea);
+    return;
+  }
   const openBtn = e.target.closest('[data-open-area]');
   if (openBtn) {
     openDetail(openBtn.dataset.openArea);
@@ -1309,20 +1397,8 @@ $('#detail').addEventListener('click', (e) => {
     render();
     return;
   }
-  if (e.target.id === 'removeAreaBtn') {
-    if (e.target.dataset.confirm === '1') {
-      state.areas = state.areas.filter((a) => a.id !== openAreaId);
-      // Move orphaned entries cleanly to Other / Inbox so nothing is lost silently
-      for (const entry of state.entries) {
-        if (entry.areaId === openAreaId) entry.areaId = INBOX_ID;
-      }
-      saveState();
-      closeDetail();
-      if (history.state && history.state.detail) history.back();
-    } else {
-      e.target.dataset.confirm = '1';
-      e.target.textContent = 'Tap again to remove area';
-    }
+  if (e.target.id === 'removeAreaBtn' || e.target.id === 'detailDeleteTop') {
+    openDeleteAreaModal(openAreaId);
     return;
   }
   handleLogClick(e);
@@ -1476,6 +1552,7 @@ $('#resetDataBtn').addEventListener('click', () => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('#areaModal').hidden) closeAreaModal();
+  if (!$('#deleteAreaModal').hidden) closeDeleteAreaModal();
   if (!$('#settingsModal').hidden) closeSettingsModal();
 });
 
