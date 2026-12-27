@@ -11,7 +11,8 @@ import {
   detectCompanionIntent,
   hasTaskIntent,
   extractTaskPortion,
-  parseAiCompanionResponse
+  parseAiCompanionResponse,
+  askLumiWithGemini
 } from '../parser.js';
 
 const USER_AREAS = [
@@ -281,6 +282,129 @@ test('extractTaskPortion strips pure compliment clauses so mixed messages do not
   assert.equal(ops[0].areaId, 'area_fit');
   assert.equal(ops[0].min, 60);
 });
+
+test('affectionate pet names and greetings trigger warm companion replies and never log tasks', () => {
+  for (const phrase of ['Lumi, my pie', 'Hi Lumi', 'Good morning', "You're so cute", 'Thank you Lumi']) {
+    const intent = detectCompanionIntent(phrase, USER_AREAS, []);
+    assert.ok(intent, `Expected companion intent for: ${phrase}`);
+    assert.equal(intent.isCompanionOnly, true, `Expected companion-only for: ${phrase}`);
+    assert.ok(intent.reply.length > 0);
+  }
+
+  const pie = detectCompanionIntent('Lumi, my pie', USER_AREAS, []);
+  assert.equal(pie.mood, 'blush');
+
+  const thanks = detectCompanionIntent('Thank you Lumi', USER_AREAS, []);
+  assert.equal(thanks.mood, 'blush');
+});
+
+test('mixed affectionate + task input ("Lumi, my pie, I did fitness for 1 hour") blushes and logs only Fitness', () => {
+  const phrase = 'Lumi, my pie, I did fitness for 1 hour';
+  const intent = detectCompanionIntent(phrase, USER_AREAS, []);
+  assert.ok(intent);
+  assert.equal(intent.isCompanionOnly, false);
+  assert.equal(intent.mood, 'blush');
+
+  const taskOnly = extractTaskPortion(phrase, USER_AREAS, []);
+  const ops = parseTranscriptLocal(taskOnly, USER_AREAS, []);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].action, 'add');
+  assert.equal(ops[0].areaId, 'area_fit');
+  assert.equal(ops[0].min, 60);
+});
+
+test('fuzzy matching catches misheard speech words like "fitnes", "workot", and "stady"', () => {
+  const ops1 = parseTranscriptLocal('I did fitnes for 45 minutes', USER_AREAS, []);
+  assert.equal(ops1.length, 1);
+  assert.equal(ops1[0].areaId, 'area_fit');
+  assert.equal(ops1[0].min, 45);
+
+  const ops2 = parseTranscriptLocal('I did workot for 30 minutes', USER_AREAS, []);
+  assert.equal(ops2.length, 1);
+  assert.equal(ops2[0].areaId, 'area_fit');
+  assert.equal(ops2[0].min, 30);
+
+  const ops3 = parseTranscriptLocal('I did stady for 1 hour', USER_AREAS, []);
+  assert.equal(ops3.length, 1);
+  assert.equal(ops3[0].areaId, 'area_study');
+  assert.equal(ops3[0].min, 60);
+});
+
+test('"not 1 hour, 2 hours" and "actually / I mean" corrections update cleanly without duplicating', () => {
+  // Mid-sentence "not 1 hour, 2 hours"
+  const inlineOps = parseTranscriptLocal('I did fitness for 1 hour, not 1 hour, 2 hours', USER_AREAS, []);
+  assert.equal(inlineOps.length, 1);
+  assert.equal(inlineOps[0].action, 'add');
+  assert.equal(inlineOps[0].areaId, 'area_fit');
+  assert.equal(inlineOps[0].min, 120);
+
+  // Follow-up "actually not 1 hour, 2 hours" updates existing 60m entry
+  const existing = [{ id: 'ent_fit_1', areaId: 'area_fit', text: 'Fitness', min: 60, kg: null }];
+  const followUp1 = parseTranscriptLocal('Actually not 1 hour, 2 hours', USER_AREAS, existing);
+  assert.equal(followUp1.length, 1);
+  assert.equal(followUp1[0].action, 'update');
+  assert.equal(followUp1[0].targetId, 'ent_fit_1');
+  assert.equal(followUp1[0].min, 120);
+
+  // Follow-up "I mean 90 minutes" updates existing entry
+  const followUp2 = parseTranscriptLocal('Oh sorry, I mean 90 minutes of fitnes', USER_AREAS, existing);
+  assert.equal(followUp2.length, 1);
+  assert.equal(followUp2[0].action, 'update');
+  assert.equal(followUp2[0].targetId, 'ent_fit_1');
+  assert.equal(followUp2[0].min, 90);
+});
+
+test('askLumiWithGemini parses structured JSON and falls back cleanly on 404 model unavailability', async () => {
+  const calledUrls = [];
+  const mockFetch = async (url) => {
+    calledUrls.push(url);
+    if (url.includes('gemini-2.5-flash')) {
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { message: 'Model not found' } })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({
+                reply: "Aww, you're making me glow! Logged 1h of Fitness too!",
+                mood: 'blush',
+                lang: 'en',
+                operations: [{
+                  action: 'add',
+                  targetId: null,
+                  areaId: 'area_fit',
+                  suggestedAreaName: null,
+                  text: 'Fitness',
+                  min: 60,
+                  kg: null,
+                  note: null
+                }]
+              })
+            }]
+          }
+        }]
+      })
+    };
+  };
+
+  const result = await askLumiWithGemini('Lumi, my pie, I did fitness for 1 hour', USER_AREAS, [], 'AIza-test-key', mockFetch);
+  assert.equal(calledUrls.length, 2);
+  assert.match(calledUrls[0], /gemini-2\.5-flash/);
+  assert.match(calledUrls[1], /gemini-2\.0-flash/);
+  assert.equal(result.mood, 'blush');
+  assert.equal(result.lang, 'en');
+  assert.equal(result.operations.length, 1);
+  assert.equal(result.operations[0].areaId, 'area_fit');
+  assert.equal(result.operations[0].min, 60);
+});
+
 
 
 

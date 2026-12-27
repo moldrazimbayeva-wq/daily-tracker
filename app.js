@@ -2,6 +2,7 @@ import {
   INBOX_ID,
   parseTranscriptLocal,
   askLumiWithAI,
+  askLumiWithGemini,
   detectCompanionIntent,
   extractTaskPortion,
   detectLanguage,
@@ -27,6 +28,8 @@ import {
 const STORAGE_KEY = 'daily-tracker-v3';
 const LEGACY_KEYS = ['tracker-v1', 'daily-tracker-v2'];
 const API_KEY_STORAGE = 'tracker-key';
+const GEMINI_KEY_STORAGE = 'lumi-gemini-key';
+const AI_PROVIDER_STORAGE = 'lumi-ai-provider';
 const LANG_STORAGE = 'tracker-lang';
 const THEME_STORAGE = 'tracker-theme';
 const BACKUP_TS_STORAGE = 'tracker-lastbackup';
@@ -205,12 +208,6 @@ const IDLE_GREETINGS_ACTIVE = [
   'Lumi is right here — tell me about your day!'
 ];
 
-const LISTEN_GREETINGS = [
-  'Lumi is listening...',
-  "Oh, I'm listening... tell me everything!",
-  "Lumi is right here — go ahead, I'm hearing you!"
-];
-
 function nextIdleGreeting() {
   const pool = state.areas.length ? IDLE_GREETINGS_ACTIVE : IDLE_GREETINGS_EMPTY;
   const msg = pool[greetingIndex % pool.length];
@@ -219,9 +216,7 @@ function nextIdleGreeting() {
 }
 
 function nextListenGreeting() {
-  const msg = LISTEN_GREETINGS[greetingIndex % LISTEN_GREETINGS.length];
-  greetingIndex++;
-  return msg;
+  return "Oh, I'm listening...";
 }
 
 function saveState() {
@@ -242,6 +237,31 @@ function cloneAreas(areas) {
 
 function getApiKey() {
   try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch (_) { return ''; }
+}
+
+function getGeminiKey() {
+  try { return localStorage.getItem(GEMINI_KEY_STORAGE) || ''; } catch (_) { return ''; }
+}
+
+function getAiProvider() {
+  try {
+    const val = localStorage.getItem(AI_PROVIDER_STORAGE) || 'auto';
+    return ['auto', 'gemini', 'anthropic', 'local'].includes(val) ? val : 'auto';
+  } catch (_) {
+    return 'auto';
+  }
+}
+
+function getActiveAiProvider() {
+  const pref = getAiProvider();
+  const hasGemini = Boolean(getGeminiKey());
+  const hasClaude = Boolean(getApiKey());
+  if (pref === 'local') return 'local';
+  if (pref === 'gemini') return hasGemini ? 'gemini' : 'local';
+  if (pref === 'anthropic') return hasClaude ? 'anthropic' : 'local';
+  if (hasGemini) return 'gemini';
+  if (hasClaude) return 'anthropic';
+  return 'local';
 }
 
 function getVoiceLang() {
@@ -284,19 +304,19 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
   if (bubbleText != null) bubble.textContent = bubbleText;
 
   if (nextState === 'listening') {
-    hint.innerHTML = `<span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Tap Lumi when done, or just pause — Lumi handles the rest</span>`;
+    hint.innerHTML = `<span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Pause anytime — tap text to edit, tap Lumi or say <strong>"sorted"</strong> when done</span>`;
     listenControls.hidden = false;
     liveStage.hidden = false;
     tidyBar.hidden = true;
     sortedBtn.disabled = false;
   } else if (nextState === 'processing') {
-    hint.textContent = 'Lumi is tucking everything into the right place…';
+    hint.textContent = 'Lumi is zipping around and tucking everything in…';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = false;
     sortedBtn.disabled = true;
   } else if (nextState === 'blush') {
-    hint.innerHTML = hintHtml || '<span>Lumi is blushing and twirling! Tap Lumi to chat or share your day.</span>';
+    hint.innerHTML = hintHtml || '<span>Lumi is glowing and blushing! Tap Lumi to chat or share your day.</span>';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -307,7 +327,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
       }
     }, 6200);
   } else if (nextState === 'joy') {
-    hint.innerHTML = hintHtml || '<span>Lumi is beaming with joy! Tap Lumi anytime.</span>';
+    hint.innerHTML = hintHtml || '<span>Lumi is sparkling with joy! Tap Lumi anytime.</span>';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -384,80 +404,120 @@ function hideBanner() {
 }
 
 function updateModeTag() {
-  const hasKey = Boolean(getApiKey());
-  $('#modeTag').textContent = hasKey ? '✨ AI sorting' : '⚡ Smart local sorting';
+  const active = getActiveAiProvider();
+  const label = active === 'gemini'
+    ? '✨ Gemini AI'
+    : active === 'anthropic'
+      ? '✨ Claude AI'
+      : '⚡ Smart local';
+  $('#modeTag').textContent = label;
 }
 
-/* ---------------- Voice Recognition (Automatic Tap-In / Tap-Out) ---------------- */
+/* ---------------- Voice Recognition (Continuous + Pause-Safe + Tap-to-Edit) ---------------- */
 
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 let recognition = null;
 let isListening = false;
-let intentionalStop = false;
-let spokenCommitted = '';
-let interimTranscript = '';
+let userWantsListening = false;
+let committedBase = '';
+let sessionFinal = '';
+let sessionInterim = '';
 let interimTriggerTimer = null;
-let silenceAutoTimer = null;
-let lastFinalChunk = '';
-let lastFinalTime = 0;
+let restartTimer = null;
+let consecutiveRestartErrors = 0;
 
 function clearVoiceTimers() {
   clearTimeout(interimTriggerTimer);
-  clearTimeout(silenceAutoTimer);
+  clearTimeout(restartTimer);
   interimTriggerTimer = null;
-  silenceAutoTimer = null;
+  restartTimer = null;
 }
 
-function updateLiveStageUI() {
-  $('#liveCommitted').textContent = spokenCommitted ? `${spokenCommitted} ` : '';
-  $('#liveText').textContent = interimTranscript.trim();
+function getCommittedSpokenText() {
+  return [committedBase.trim(), sessionFinal.trim()].filter(Boolean).join(' ').trim();
 }
 
 function getCurrentSpokenText() {
-  return [spokenCommitted.trim(), interimTranscript.trim()].filter(Boolean).join(' ').trim();
+  return [committedBase.trim(), sessionFinal.trim(), sessionInterim.trim()].filter(Boolean).join(' ').trim();
 }
 
-function scheduleSilenceAutoFinish() {
-  clearTimeout(silenceAutoTimer);
-  // Natural hands-free pause (~2.3s after user has spoken at least a word) -> auto-finish like Gemini!
-  if (!getCurrentSpokenText()) return;
-  silenceAutoTimer = setTimeout(() => {
-    if (isListening && getCurrentSpokenText()) {
-      finishListeningAndApply();
-    }
-  }, 2300);
+function updateLiveStageUI() {
+  const committed = getCommittedSpokenText();
+  const interim = sessionInterim.trim();
+  $('#liveCommitted').textContent = committed ? `${committed}${interim ? ' ' : ''}` : '';
+  $('#liveText').textContent = interim;
+}
+
+function resetVoiceBuffers() {
+  committedBase = '';
+  sessionFinal = '';
+  sessionInterim = '';
+  updateLiveStageUI();
+}
+
+function stopRecognitionInstance(abort = false) {
+  const rec = recognition;
+  recognition = null;
+  if (!rec) return;
+  rec.onstart = null;
+  rec.onresult = null;
+  rec.onerror = null;
+  rec.onend = null;
+  try {
+    if (abort && rec.abort) rec.abort();
+    else rec.stop();
+  } catch (_) {}
 }
 
 function cancelListening({ quiet = false } = {}) {
   clearVoiceTimers();
   silenceLumi();
-  intentionalStop = true;
-  spokenCommitted = '';
-  interimTranscript = '';
-  updateLiveStageUI();
-
-  if (recognition && isListening) {
-    try { recognition.abort ? recognition.abort() : recognition.stop(); } catch (_) {}
-  }
+  userWantsListening = false;
   isListening = false;
+  consecutiveRestartErrors = 0;
+  stopRecognitionInstance(true);
+  resetVoiceBuffers();
+  $('#resumeMicBtn').hidden = true;
+
   if (!quiet) {
     playSoftPop();
     setAssistantUI('idle', 'Canceled! Tap Lumi anytime you want to share.');
   }
 }
 
+function pauseListeningToEdit() {
+  const captured = getCurrentSpokenText();
+  clearVoiceTimers();
+  userWantsListening = false;
+  isListening = false;
+  stopRecognitionInstance(false);
+  resetVoiceBuffers();
+
+  playSoftPop();
+  $('#say').value = captured;
+  $('#typeDrawer').hidden = false;
+  $('#typeToggleBtn').textContent = '⌨️ Hide typing';
+  $('#resumeMicBtn').hidden = !SpeechRec;
+  setAssistantUI(
+    'idle',
+    captured
+      ? 'Fix any word below, then tap Send — or keep speaking!'
+      : 'Type what you want to say, or tap Keep speaking!'
+  );
+  const input = $('#say');
+  input.focus();
+  try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) {}
+}
+
 function finishListeningAndApply(overrideText = null) {
   clearVoiceTimers();
-  intentionalStop = true;
+  userWantsListening = false;
   const fullText = (overrideText != null ? overrideText : getCurrentSpokenText()).trim();
-  spokenCommitted = '';
-  interimTranscript = '';
-  updateLiveStageUI();
-
-  if (recognition && isListening) {
-    try { recognition.stop(); } catch (_) {}
-  }
   isListening = false;
+  consecutiveRestartErrors = 0;
+  stopRecognitionInstance(false);
+  resetVoiceBuffers();
+  $('#resumeMicBtn').hidden = true;
 
   if (!fullText) {
     playSoftPop();
@@ -469,12 +529,166 @@ function finishListeningAndApply(overrideText = null) {
   handleSort();
 }
 
-function startListening() {
+function launchRecognitionSession() {
+  if (!userWantsListening || !SpeechRec) return;
+
+  stopRecognitionInstance(false);
+  sessionFinal = '';
+  sessionInterim = '';
+
+  try {
+    const rec = new SpeechRec();
+    recognition = rec;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.lang = getVoiceLang();
+
+    rec.onstart = () => {
+      if (recognition !== rec) return;
+      isListening = true;
+      consecutiveRestartErrors = 0;
+      if (assistantState !== 'listening') {
+        setAssistantUI('listening', nextListenGreeting());
+      }
+      updateLiveStageUI();
+    };
+
+    rec.onresult = (event) => {
+      if (recognition !== rec) return;
+      consecutiveRestartErrors = 0;
+      clearTimeout(interimTriggerTimer);
+      interimTriggerTimer = null;
+
+      // Rebuild the full current session transcript from index 0 so pauses never drop words
+      const finals = [];
+      const interims = [];
+      let prevFinalNorm = '';
+
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        const chunk = (res[0]?.transcript || '').trim();
+        if (!chunk) continue;
+
+        if (res.isFinal) {
+          const norm = chunk.toLowerCase();
+          // Guard against Android Chrome repeating identical consecutive final results
+          if (norm !== prevFinalNorm) {
+            finals.push(chunk);
+            prevFinalNorm = norm;
+          }
+        } else {
+          interims.push(chunk);
+        }
+      }
+
+      sessionFinal = finals.join(' ');
+      sessionInterim = interims.join(' ');
+      updateLiveStageUI();
+
+      // Support the optional "sorted" voice trigger word for hands-free finish
+      const combined = getCurrentSpokenText();
+      const check = stripTriggerWord(combined);
+
+      if (check.triggered) {
+        if (!sessionInterim) {
+          finishListeningAndApply(check.text);
+          return;
+        }
+        interimTriggerTimer = setTimeout(() => {
+          const latestCheck = stripTriggerWord(getCurrentSpokenText());
+          if (latestCheck.triggered && userWantsListening) {
+            finishListeningAndApply(latestCheck.text);
+          }
+        }, 450);
+      }
+    };
+
+    rec.onerror = (event) => {
+      if (recognition !== rec) return;
+      const code = event?.error || 'unknown';
+      if (code === 'aborted' && !userWantsListening) return;
+
+      // Natural silence pause in mobile/desktop browsers -> keep listening seamlessly
+      if (code === 'no-speech' && userWantsListening) {
+        return;
+      }
+
+      // Preserve anything the user already spoke so nothing is ever lost!
+      const preserved = getCurrentSpokenText();
+      clearVoiceTimers();
+      userWantsListening = false;
+      isListening = false;
+      stopRecognitionInstance(false);
+      resetVoiceBuffers();
+
+      if (preserved) {
+        $('#say').value = preserved;
+        $('#typeDrawer').hidden = false;
+        $('#typeToggleBtn').textContent = '⌨️ Hide typing';
+        $('#resumeMicBtn').hidden = !SpeechRec;
+      }
+
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        $('#typeDrawer').hidden = false;
+        setAssistantUI('error', 'Mic access is blocked. Allow mic permission or type to Lumi below!');
+      } else if (code === 'network') {
+        setAssistantUI('error', preserved
+          ? 'Voice had a brief hiccup — your words are saved below! Tap Send or Keep speaking.'
+          : 'Voice had a network hiccup — tap Lumi to try again or type below.');
+      } else {
+        $('#typeDrawer').hidden = false;
+        setAssistantUI('error', preserved
+          ? 'Mic paused — your words are safely saved below!'
+          : 'Could not start the mic — you can type to Lumi below instead!');
+      }
+    };
+
+    rec.onend = () => {
+      if (recognition !== rec) return;
+      isListening = false;
+
+      // Commit everything captured in this session before deciding whether to continue
+      const capturedSoFar = getCurrentSpokenText();
+      committedBase = capturedSoFar;
+      sessionFinal = '';
+      sessionInterim = '';
+      updateLiveStageUI();
+
+      // If user hasn't tapped Done/Cancel/Edit, cleanly restart so thinking pauses never cut them off!
+      if (userWantsListening) {
+        consecutiveRestartErrors++;
+        if (consecutiveRestartErrors <= 4) {
+          restartTimer = setTimeout(() => {
+            if (userWantsListening) launchRecognitionSession();
+          }, 120);
+          return;
+        }
+        // Too many consecutive restarts without new speech -> preserve transcript for editing
+        userWantsListening = false;
+        if (capturedSoFar) {
+          pauseListeningToEdit();
+        } else {
+          setAssistantUI('idle', "Still here whenever you're ready — tap Lumi to talk!");
+        }
+      }
+    };
+
+    rec.start();
+  } catch (_) {
+    isListening = false;
+    userWantsListening = false;
+    $('#typeDrawer').hidden = false;
+    setAssistantUI('error', 'Microphone could not start — you can type to Lumi below instead!');
+  }
+}
+
+function startListening(initialBase = '') {
   if (assistantState === 'processing') return;
   silenceLumi();
 
-  // Tap-out: tapping Lumi while listening automatically finishes & files what was said!
-  if (isListening) {
+  // Tap-out: tapping Lumi while listening finishes & sends what was said!
+  if (userWantsListening || isListening) {
     finishListeningAndApply();
     return;
   }
@@ -489,131 +703,18 @@ function startListening() {
 
   playWakeSound();
   hideBanner();
-  intentionalStop = false;
-  spokenCommitted = '';
-  interimTranscript = '';
-  lastFinalChunk = '';
-  lastFinalTime = 0;
+  clearVoiceTimers();
+  userWantsListening = true;
+  consecutiveRestartErrors = 0;
+  committedBase = typeof initialBase === 'string' ? initialBase.trim() : '';
+  sessionFinal = '';
+  sessionInterim = '';
+  $('#typeDrawer').hidden = true;
+  $('#typeToggleBtn').textContent = '⌨️ Type instead';
+  $('#resumeMicBtn').hidden = true;
+  setAssistantUI('listening', nextListenGreeting());
   updateLiveStageUI();
-
-  try {
-    recognition = new SpeechRec();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = getVoiceLang();
-
-    recognition.onstart = () => {
-      isListening = true;
-      setAssistantUI('listening', nextListenGreeting());
-    };
-
-    recognition.onresult = (event) => {
-      clearTimeout(interimTriggerTimer);
-      interimTriggerTimer = null;
-
-      let finalBatch = '';
-      let interimBatch = '';
-
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        const transcript = (res[0]?.transcript || '').trim();
-        if (!transcript) continue;
-
-        if (res.isFinal) {
-          const now = Date.now();
-          if (transcript.toLowerCase() === lastFinalChunk.toLowerCase() && now - lastFinalTime < 1500) {
-            continue;
-          }
-          lastFinalChunk = transcript;
-          lastFinalTime = now;
-          finalBatch = finalBatch ? `${finalBatch} ${transcript}` : transcript;
-        } else {
-          interimBatch = interimBatch ? `${interimBatch} ${transcript}` : transcript;
-        }
-      }
-
-      if (finalBatch) {
-        spokenCommitted = spokenCommitted ? `${spokenCommitted} ${finalBatch}` : finalBatch;
-      }
-      interimTranscript = interimBatch;
-      updateLiveStageUI();
-
-      // Still support the optional "sorted" voice trigger word for instant finish
-      const combined = getCurrentSpokenText();
-      const check = stripTriggerWord(combined);
-
-      if (check.triggered) {
-        if (!interimBatch) {
-          finishListeningAndApply(check.text);
-          return;
-        }
-        interimTriggerTimer = setTimeout(() => {
-          const latestCheck = stripTriggerWord(getCurrentSpokenText());
-          if (latestCheck.triggered && isListening) {
-            finishListeningAndApply(latestCheck.text);
-          }
-        }, 450);
-        return;
-      }
-
-      // Otherwise schedule automatic hands-free finish after a natural pause
-      scheduleSilenceAutoFinish();
-    };
-
-    recognition.onerror = (event) => {
-      const code = event?.error || 'unknown';
-      if (code === 'aborted' && intentionalStop) return;
-      clearVoiceTimers();
-      isListening = false;
-      const leftover = getCurrentSpokenText();
-      spokenCommitted = '';
-      interimTranscript = '';
-      updateLiveStageUI();
-
-      if (leftover && code === 'no-speech') {
-        $('#say').value = leftover;
-        handleSort();
-        return;
-      }
-
-      if (code === 'no-speech') {
-        setAssistantUI('idle', "Didn't catch anything — tap Lumi whenever you're ready!");
-      } else if (code === 'not-allowed' || code === 'service-not-allowed') {
-        $('#typeDrawer').hidden = false;
-        setAssistantUI('error', 'Mic access is blocked. Allow mic permission or type to Lumi below!');
-      } else if (code === 'network') {
-        setAssistantUI('error', 'Voice had a network hiccup — tap Lumi to try again or type below.');
-      } else {
-        $('#typeDrawer').hidden = false;
-        setAssistantUI('error', 'Could not start the mic — you can type to Lumi below instead!');
-      }
-    };
-
-    recognition.onend = () => {
-      const wasIntentional = intentionalStop;
-      clearVoiceTimers();
-      isListening = false;
-      if (!wasIntentional) {
-        const spoken = getCurrentSpokenText();
-        spokenCommitted = '';
-        interimTranscript = '';
-        updateLiveStageUI();
-        if (spoken) {
-          // Browser stopped speech session naturally -> automatically file with Lumi!
-          $('#say').value = spoken;
-          handleSort();
-        } else if (assistantState === 'listening') {
-          setAssistantUI('idle', nextIdleGreeting());
-        }
-      }
-    };
-
-    recognition.start();
-  } catch (_) {
-    isListening = false;
-    $('#typeDrawer').hidden = false;
-    setAssistantUI('error', 'Microphone could not start — you can type to Lumi below instead!');
-  }
+  launchRecognitionSession();
 }
 
 /* ---------------- Sorting, Auto-Correction & Applying ---------------- */
@@ -627,6 +728,7 @@ function playMoodSound(mood) {
 
 function showCompanionReply(reply, { mood = 'chat', lang = 'en', aiFallbackWarning = null } = {}) {
   $('#say').value = '';
+  $('#resumeMicBtn').hidden = true;
   if (SpeechRec) {
     $('#typeDrawer').hidden = true;
     $('#typeToggleBtn').textContent = '⌨️ Type instead';
@@ -642,7 +744,7 @@ function showCompanionReply(reply, { mood = 'chat', lang = 'en', aiFallbackWarni
 async function handleSort() {
   if (assistantState === 'processing') return;
 
-  if (isListening) {
+  if (userWantsListening || isListening) {
     finishListeningAndApply();
     return;
   }
@@ -658,18 +760,19 @@ async function handleSort() {
 
   const t = today();
   const todayEntries = state.entries.filter((e) => e.date === t);
-  const apiKey = getApiKey();
+  const activeProvider = getActiveAiProvider();
   const localIntent = detectCompanionIntent(cleanedText, state.areas, todayEntries);
   const detectedLang = localIntent?.lang || detectLanguage(cleanedText);
 
-  // Instant playful companion reaction in local mode (no API key) whenever there is no real task intent
-  if (!apiKey && localIntent && localIntent.isCompanionOnly) {
+  // Instant playful companion reaction in local mode whenever there is no real task intent
+  if (activeProvider === 'local' && localIntent && localIntent.isCompanionOnly) {
     hideBanner();
     showCompanionReply(localIntent.reply, { mood: localIntent.mood, lang: detectedLang });
     return;
   }
 
   $('#say').value = cleanedText;
+  $('#resumeMicBtn').hidden = true;
   hideBanner();
   playTidySound();
   setAssistantUI('processing', 'Tidying up and putting everything in place...');
@@ -680,16 +783,19 @@ async function handleSort() {
   let aiFallbackWarning = null;
 
   try {
-    if (apiKey) {
-      aiResp = await askLumiWithAI(cleanedText, state.areas, todayEntries, apiKey);
+    if (activeProvider === 'gemini') {
+      aiResp = await askLumiWithGemini(cleanedText, state.areas, todayEntries, getGeminiKey());
+    } else if (activeProvider === 'anthropic') {
+      aiResp = await askLumiWithAI(cleanedText, state.areas, todayEntries, getApiKey());
     }
   } catch (err) {
-    aiFallbackWarning = `AI unavailable (${err.message || 'check API key'}) — Lumi handled it locally instead.`;
+    const label = activeProvider === 'gemini' ? 'Gemini AI' : 'Claude AI';
+    aiFallbackWarning = `${label} unavailable (${err.message || 'check API key'}) — Lumi handled it locally instead.`;
   }
 
   await minBeat;
 
-  // AI companion mode returned pure chat/emotion/compliment/question with no tracker ops
+  // AI companion mode returned pure chat/affection/question with no tracker ops
   if (aiResp && !aiResp.operations.length && aiResp.reply) {
     showCompanionReply(aiResp.reply, {
       mood: aiResp.mood || 'chat',
@@ -1321,10 +1427,17 @@ function updateBackupInfo() {
 }
 
 function openSettingsModal() {
+  const hasGemini = Boolean(getGeminiKey());
+  $('#geminiKeyInput').value = '';
+  $('#geminiKeyInput').placeholder = hasGemini ? 'Gemini key saved — paste a new one to replace' : 'AIza…';
+  $('#clearGeminiKeyBtn').hidden = !hasGemini;
+
   const hasKey = Boolean(getApiKey());
   $('#apiKeyInput').value = '';
   $('#apiKeyInput').placeholder = hasKey ? 'Key saved — paste a new one to replace' : 'sk-ant-…';
   $('#clearKeyBtn').hidden = !hasKey;
+
+  $('#aiProviderSelect').value = getAiProvider();
   $('#settingsMsg').textContent = '';
   try { $('#voiceLangSelect').value = localStorage.getItem(LANG_STORAGE) || ''; } catch (_) {}
   updateBackupInfo();
@@ -1353,9 +1466,22 @@ function toggleTheme() {
 
 /* ---------------- Event Listeners ---------------- */
 
-$('#orbBtn').addEventListener('click', startListening);
+$('#orbBtn').addEventListener('click', () => startListening());
 $('#doneSpeakingBtn').addEventListener('click', () => finishListeningAndApply());
+$('#editLiveBtn').addEventListener('click', () => pauseListeningToEdit());
 $('#cancelListenBtn').addEventListener('click', () => cancelListening());
+$('#liveStage').addEventListener('click', () => {
+  if (userWantsListening || isListening) pauseListeningToEdit();
+});
+$('#liveStage').addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && (userWantsListening || isListening)) {
+    e.preventDefault();
+    pauseListeningToEdit();
+  }
+});
+$('#resumeMicBtn').addEventListener('click', () => {
+  startListening($('#say').value.trim());
+});
 $('#typeToggleBtn').addEventListener('click', () => {
   const drawer = $('#typeDrawer');
   const nextHidden = !drawer.hidden;
@@ -1368,6 +1494,7 @@ $('#clearBtn').addEventListener('click', () => {
   cancelListening({ quiet: true });
   playSoftPop();
   $('#say').value = '';
+  $('#resumeMicBtn').hidden = true;
   if (SpeechRec) {
     $('#typeDrawer').hidden = true;
     $('#typeToggleBtn').textContent = '⌨️ Type instead';
@@ -1711,6 +1838,36 @@ $('#settingsModal').addEventListener('click', (e) => {
   if (e.target === $('#settingsModal')) closeSettingsModal();
 });
 
+$('#saveGeminiKeyBtn').addEventListener('click', () => {
+  const val = $('#geminiKeyInput').value.trim();
+  if (!val) {
+    $('#settingsMsg').textContent = 'Paste a Gemini API key first (free at aistudio.google.com/apikey).';
+    return;
+  }
+  try {
+    localStorage.setItem(GEMINI_KEY_STORAGE, val);
+    $('#geminiKeyInput').value = '';
+    $('#geminiKeyInput').placeholder = 'Gemini key saved — paste a new one to replace';
+    $('#clearGeminiKeyBtn').hidden = false;
+    if (getAiProvider() === 'local') {
+      localStorage.setItem(AI_PROVIDER_STORAGE, 'auto');
+      $('#aiProviderSelect').value = 'auto';
+    }
+    $('#settingsMsg').textContent = 'Gemini API key saved locally in this browser! Lumi AI is ready.';
+    updateModeTag();
+  } catch (_) {
+    $('#settingsMsg').textContent = 'Could not save key in this browser.';
+  }
+});
+
+$('#clearGeminiKeyBtn').addEventListener('click', () => {
+  try { localStorage.removeItem(GEMINI_KEY_STORAGE); } catch (_) {}
+  $('#geminiKeyInput').placeholder = 'AIza…';
+  $('#clearGeminiKeyBtn').hidden = true;
+  $('#settingsMsg').textContent = 'Gemini API key removed.';
+  updateModeTag();
+});
+
 $('#saveKeyBtn').addEventListener('click', () => {
   const val = $('#apiKeyInput').value.trim();
   if (!val) {
@@ -1722,7 +1879,7 @@ $('#saveKeyBtn').addEventListener('click', () => {
     $('#apiKeyInput').value = '';
     $('#apiKeyInput').placeholder = 'Key saved — paste a new one to replace';
     $('#clearKeyBtn').hidden = false;
-    $('#settingsMsg').textContent = 'API key saved locally in this browser.';
+    $('#settingsMsg').textContent = 'Anthropic API key saved locally in this browser.';
     updateModeTag();
   } catch (_) {
     $('#settingsMsg').textContent = 'Could not save key in this browser.';
@@ -1733,8 +1890,22 @@ $('#clearKeyBtn').addEventListener('click', () => {
   try { localStorage.removeItem(API_KEY_STORAGE); } catch (_) {}
   $('#apiKeyInput').placeholder = 'sk-ant-…';
   $('#clearKeyBtn').hidden = true;
-  $('#settingsMsg').textContent = 'API key removed. Smart local sorting is active.';
+  $('#settingsMsg').textContent = 'Anthropic API key removed.';
   updateModeTag();
+});
+
+$('#aiProviderSelect').addEventListener('change', (e) => {
+  const val = e.target.value;
+  try { localStorage.setItem(AI_PROVIDER_STORAGE, val); } catch (_) {}
+  updateModeTag();
+  const active = getActiveAiProvider();
+  if (val === 'gemini' && active !== 'gemini') {
+    $('#settingsMsg').textContent = 'Paste a free Gemini API key above to activate Gemini AI.';
+  } else if (val === 'anthropic' && active !== 'anthropic') {
+    $('#settingsMsg').textContent = 'Paste an Anthropic API key above to activate Claude AI.';
+  } else {
+    $('#settingsMsg').textContent = `AI mode updated (${$('#modeTag').textContent}).`;
+  }
 });
 
 $('#voiceLangSelect').addEventListener('change', (e) => {
@@ -1805,7 +1976,7 @@ $('#resetDataBtn').addEventListener('click', () => {
 // Escape closes modals or cancels listening
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (isListening) { cancelListening(); return; }
+  if (userWantsListening || isListening) { cancelListening(); return; }
   if (!$('#areaModal').hidden) closeAreaModal();
   if (!$('#deleteAreaModal').hidden) closeDeleteAreaModal();
   if (!$('#settingsModal').hidden) closeSettingsModal();

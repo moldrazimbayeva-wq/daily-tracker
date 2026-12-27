@@ -266,34 +266,71 @@ export function buildAreaKeywords(area) {
 }
 
 /**
- * Scores a text snippet against all user-defined focus areas.
- * Returns { areaId, score } or { areaId: null, score: 0 } when no area matches.
+ * Computes Levenshtein edit distance between two short words (for misheard voice transcripts).
+ */
+export function levenshtein(a, b) {
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  if (Math.abs(m - n) > 2) return Math.abs(m - n);
+  const prev = new Array(n + 1);
+  const curr = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= n; j++) prev[j] = curr[j];
+  }
+  return prev[n];
+}
+
+function isFuzzyMatch(word, target) {
+  if (word.length < 4 || target.length < 4) return false;
+  const maxDist = Math.min(word.length, target.length) >= 7 ? 2 : 1;
+  return levenshtein(word, target) <= maxDist;
+}
+
+/**
+ * Scores a text snippet against all user-defined focus areas,
+ * supporting exact tokens, stems, contextual synonyms, and fuzzy speech-typo matching.
  */
 export function matchArea(text, areas) {
   if (!Array.isArray(areas) || !areas.length) return { areaId: null, score: 0 };
   const tokens = tokenize(text).filter(t => !STOP_WORDS.has(t));
   if (!tokens.length) return { areaId: null, score: 0 };
   const tokenSet = new Set(tokens);
-  const stemSet = new Set(tokens.map(stem));
 
   let bestId = null;
   let bestScore = 0;
 
   for (const area of areas) {
     const kw = buildAreaKeywords(area);
+    const directArr = [...kw.direct];
+    const synArr = [...kw.synonyms];
     let score = 0;
+
     for (const t of tokenSet) {
-      if (kw.direct.has(t)) score += 3;
-      else if (kw.synonyms.has(t)) score += 1.5;
-    }
-    for (const st of stemSet) {
-      if (st.length < 4) continue;
-      if (kw.directStems.has(st) && ![...tokenSet].some(t => stem(t) === st && kw.direct.has(t))) {
-        score += 2;
-      } else if (kw.synonymStems.has(st) && ![...tokenSet].some(t => stem(t) === st && (kw.direct.has(t) || kw.synonyms.has(t)))) {
-        score += 1;
+      const st = stem(t);
+      if (kw.direct.has(t)) {
+        score += 3;
+      } else if (st.length >= 4 && kw.directStems.has(st)) {
+        score += 2.2;
+      } else if (kw.synonyms.has(t)) {
+        score += 1.6;
+      } else if (st.length >= 4 && kw.synonymStems.has(st)) {
+        score += 1.2;
+      } else if (directArr.some(w => isFuzzyMatch(t, w))) {
+        score += 1.4;
+      } else if (synArr.some(w => isFuzzyMatch(t, w))) {
+        score += 1.0;
       }
     }
+
     if (score > bestScore) {
       bestScore = score;
       bestId = area.id;
@@ -401,6 +438,22 @@ function hasMeaningfulContent(text) {
  * - "fitness was 2 hours not 1 hour"
  */
 function resolveInlineCorrection(clause) {
+  // Pattern 0: "not <dur1> <dur2>" / "actually not 1 hour 2 hours" / "not 1 hour it was 2 hours"
+  const leadNotRe = /\bnot\s+(.+)$/iu;
+  const ln = clause.match(leadNotRe);
+  if (ln) {
+    const afterNotDurs = extractAllDurations(ln[1]);
+    if (afterNotDurs.length >= 2) {
+      const prefix = clause.slice(0, ln.index).trim();
+      return {
+        text: prefix || clause.slice(ln.index + ln[0].length - afterNotDurs[afterNotDurs.length - 1].raw.length),
+        min: afterNotDurs[afterNotDurs.length - 1].min,
+        negatedMin: afterNotDurs[0].min,
+        isCorrection: true
+      };
+    }
+  }
+
   // Pattern 1: "from <dur1> to <dur2>"
   const fromToRe = /\bfrom\s+(.+?)\s+to\s+(.+)$/iu;
   const ft = clause.match(fromToRe);
@@ -981,13 +1034,13 @@ export function speechLangFor(lang) {
 }
 
 const DIRECT_AFFECTION_RE =
-  /(?:^|[^\p{L}])(?:cute|cutie|adorable|sweet|sweetest|kind|kindest|angel|precious|darling|good\s+(?:job|ghost|buddy|spirit|lumi|girl|boy)|love\s+(?:you|u|lumi|my\s+lumi)|i\s+like\s+(?:you|lumi)|my\s+lumi|милая|милый|добрая|добрый|умница|молодец|люблю\s+тебя|обожаю|ты\s+лучшая|ты\s+лучший|красавица|лапочка|lief|schattig|je\s+bent\s+de\s+beste|linda|lindo|te\s+quiero|eres\s+genial|s[uü][sß]|ich\s+mag\s+dich|mignon|mignonne|gentil|gentille|je\s+t'aime|сүйкімді|жақсысың)(?![\p{L}])/iu;
+  /(?:^|[^\p{L}])(?:cute|cutie|cutie\s+pie|sweetie\s+pie|my\s+pie|sweetie|honey|sweetheart|cupcake|muffin|pumpkin|sunshine|bestie|pookie|baby|babe|adorable|sweet|sweetest|kind|kindest|angel|precious|darling|good\s+(?:job|ghost|buddy|spirit|lumi|girl|boy)|love\s+(?:you|u|lumi|my\s+lumi)|i\s+like\s+(?:you|lumi)|my\s+(?:lumi|loomi|lumie|little\s+ghost|ghost|buddy|love)|милая|милый|добрая|добрый|умница|молодец|люблю\s+тебя|обожаю|ты\s+лучшая|ты\s+лучший|красавица|лапочка|солнышко|зайка|котик|lief|schattig|schatje|je\s+bent\s+de\s+beste|linda|lindo|cari[ñn]o|te\s+quiero|eres\s+genial|s[uü][sß]|schatz|ich\s+mag\s+dich|mignon|mignonne|gentil|gentille|mon\s+chou|je\s+t'aime|сүйкімді|жаным|жақсысың)(?![\p{L}])/iu;
 
 const PRAISE_ADJ_RE =
   /(?:^|[^\p{L}])(?:pretty|lovely|beautiful|smart|clever|genius|amazing|awesome|wonderful|best|great|helpful|cool|fine|nice|хорошая|хороший|классная|классный|крутая|супер|geweldig|knap|bonita|bonito|incre[ií]ble|wunderbar|lieb|nett|керемет|әдемі)(?![\p{L}])/iu;
 
 const ADDRESS_LUMI_RE =
-  /(?:^|[^\p{L}])(?:you|you're|u|lumi|луми|ты|тебя|тебе|jij|je|t[uú]|eres|du|tu|сен)(?![\p{L}])/iu;
+  /(?:^|[^\p{L}])(?:you|you're|u|lumi|loomi|lumie|lummy|луми|ты|тебя|тебе|jij|je|t[uú]|eres|du|tu|сен)(?![\p{L}])/iu;
 
 const COMPLIMENT_RE = {
   test(s) {
@@ -996,7 +1049,7 @@ const COMPLIMENT_RE = {
 };
 
 const CALL_LUMI_ONLY_RE =
-  /^(?:(?:hey|hi|hello|oh|yo|aww+|heyy+|my|little|sweet|привет|эй|ой|моя|мой|hoi|hola|hallo|salut|сәлем)[\s,!?.]*)?(?:lumi|луми)(?:[\s,!?.]+(?:lumi|луми))*[\s,!?.]*$/iu;
+  /^(?:(?:hey|hi|hello|oh|yo|aww+|heyy+|my|little|sweet|привет|эй|ой|моя|мой|hoi|hola|hallo|salut|сәлем)[\s,!?.]*)?(?:lumi|loomi|lumie|lummy|луми)(?:[\s,!?.]+(?:lumi|loomi|lumie|lummy|луми))*[\s,!?.]*$/iu;
 
 const PLAYFUL_JOY_RE =
   /(?:^|[^\p{L}])(?:haha+|hehe+|hihi+|lol|lmao|funny|hilarious|yay+|woohoo|hurray|awesome\s+news|great\s+news|so\s+happy|super\s+happy|excited|let'?s\s+play|play\s+with\s+me|do\s+a\s+(?:spin|twirl|trick|flip|dance)|spin\s+around|turn\s+around|twirl|dance|fly\s+around|boo!?|хаха+|хихи+|ура+|весело|смешно|покружись|потанцуй|поиграем|я\s+счастлив|радостно|blij|grappig|dansen|jaja+|feliz|bailar|lustig|tanzen|joyeux|danser|қуаныштымын)(?![\p{L}])/iu;
@@ -1032,9 +1085,9 @@ const FEELING_EXCLUSION_RE =
 const REPLIES = {
   blush_compliment: {
     en: [
-      "Aww, stop it — you're making Lumi spin and turn bright pink! Thank you, friend!",
-      "Hehe, oh my goodness, I'm blushing so much! You're the sweetest!",
-      "Lumi is turning totally rosy and doing a happy twirl right now! You're so kind!"
+      "Aww, you're making me glow! Tell me about your day.",
+      "Hehe, stop it — you're making Lumi turn bright pink! You're the sweetest!",
+      "Aww, my heart is sparkling! Lumi is blushing so much right now!"
     ],
     ru: [
       'Ой, не смущай меня — Луми вся покраснела и закружилась! Спасибо, друг!',
@@ -1550,5 +1603,58 @@ export async function askLumiWithAI(transcript, areas, existingTodayEntries, api
   const rawText = (data.content || []).map(c => c.text || '').join('');
   return parseAiCompanionResponse(rawText, areas, existingTodayEntries);
 }
+
+export const DEFAULT_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+
+/**
+ * Calls Google's free-tier Gemini API directly from the browser using the user's Gemini API key.
+ * Automatically falls back to gemini-2.0-flash if gemini-2.5-flash returns 404/unsupported.
+ */
+export async function askLumiWithGemini(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch) {
+  if (!apiKey) return null;
+  const { text: stripped } = stripTriggerWord(transcript);
+  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', operations: [] };
+
+  const prompt = buildCompanionAiPrompt(stripped, areas, existingTodayEntries);
+  let lastErr = null;
+
+  for (const model of DEFAULT_GEMINI_MODELS) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.4,
+          maxOutputTokens: 1024
+        }
+      })
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const rawText = (data.candidates?.[0]?.content?.parts || [])
+        .map(p => p.text || '')
+        .join('');
+      return parseAiCompanionResponse(rawText, areas, existingTodayEntries);
+    }
+
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.error?.message) detail = errBody.error.message;
+    } catch (_) {}
+    lastErr = new Error(detail);
+    lastErr.status = res.status;
+
+    // Only retry next model on 404/model-unavailable; stop immediately on bad key (400/401/403) or rate limit (429)
+    if (res.status !== 404) break;
+  }
+
+  throw lastErr || new Error('Gemini request failed');
+}
+
 
 

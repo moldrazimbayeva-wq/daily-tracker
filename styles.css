@@ -356,41 +356,41 @@ select:focus-visible {
   filter: drop-shadow(0 14px 28px rgba(244, 63, 94, 0.38));
 }
 
-/* Casper-inspired floating body motion */
+/* Casper-inspired floating body motion (100x100 viewBox) */
 .lumi-body-group {
-  transform-origin: 48px 48px;
+  transform-origin: 50px 50px;
   animation: ghostFloat 3.8s ease-in-out infinite;
 }
 
 .lumi-shadow {
-  transform-origin: 48px 87px;
+  transform-origin: 50px 91px;
   animation: ghostShadow 3.8s ease-in-out infinite;
 }
 
 .lumi-arm-l {
-  transform-origin: 24px 50px;
+  transform-origin: 26px 51px;
   animation: armSwayL 3.8s ease-in-out infinite;
 }
 
 .lumi-arm-r {
-  transform-origin: 72px 50px;
+  transform-origin: 74px 51px;
   animation: armSwayR 3.8s ease-in-out infinite;
 }
 
 .assistant-card[data-state="listening"] .lumi-body-group {
-  animation: wakePop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), ghostListen 1.6s ease-in-out 0.42s infinite;
+  animation: wakePop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), ghostLeanListen 1.8s ease-in-out 0.4s infinite;
 }
 
 .assistant-card[data-state="listening"] .lumi-arm-l {
-  animation: armWaveL 0.8s ease-in-out infinite;
+  animation: armWaveL 0.85s ease-in-out infinite;
 }
 
 .assistant-card[data-state="listening"] .lumi-arm-r {
-  animation: armWaveR 0.8s ease-in-out infinite;
+  animation: armWaveR 0.85s ease-in-out infinite;
 }
 
 .assistant-card[data-state="blush"] .lumi-body-group {
-  animation: ghostBlushTwirl 1.5s cubic-bezier(0.34, 1.4, 0.64, 1), ghostBlushWiggle 1.2s ease-in-out 1.5s infinite;
+  animation: ghostBlushBounce 1.45s cubic-bezier(0.34, 1.4, 0.64, 1), ghostBlushWiggle 1.25s ease-in-out 1.45s infinite;
 }
 
 .assistant-card[data-state="blush"] .lumi-arm-l {
@@ -411,7 +411,7 @@ select:focus-visible {
 }
 
 .assistant-card[data-state="joy"] .lumi-body-group {
-  animation: ghostJoySpin 1.3s cubic-bezier(0.34, 1.4, 0.64, 1), ghostListen 1.4s ease-in-out 1.3s infinite;
+  animation: ghostJoySpin 1.3s cubic-bezier(0.34, 1.4, 0.64, 1), ghostLeanListen 1.5s ease-in-out 1.3s infinite;
 }
 
 .assistant-card[data-state="joy"] .lumi-arm-l {
@@ -436,7 +436,7 @@ select:focus-visible {
 }
 
 .assistant-card[data-state="processing"] .lumi-body-group {
-  animation: ghostTidy 0.95s ease-in-out infinite;
+  animation: ghostZipSwirl 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .assistant-card[data-state="done"] .lumi-body-group {
@@ -456,7 +456,7 @@ select:focus-visible {
 }
 
 .orb-eyes-idle {
-  transform-origin: 48px 42px;
+  transform-origin: 50px 42px;
   animation: blinkEyes 4.4s ease-in-out infinite;
 }
 
@@ -468,7 +468,8 @@ select:focus-visible {
 .orb-eyes-done,
 .orb-sparkles,
 .lumi-flight-trails,
-.lumi-hearts {
+.lumi-hearts,
+.lumi-flash-burst {
   opacity: 0;
   transition: opacity 0.22s ease;
 }
@@ -487,8 +488,33 @@ select:focus-visible {
 }
 
 .assistant-card[data-state="blush"] .orb-eyes-blush,
-.assistant-card[data-state="blush"] .lumi-hearts {
+.assistant-card[data-state="blush"] .lumi-hearts,
+.assistant-card[data-state="blush"] .lumi-flash-burst {
   opacity: 1;
+}
+
+.assistant-card[data-state="blush"] .flash-halo,
+.assistant-card[data-state="joy"] .flash-halo {
+  transform-origin: 50px 48px;
+  animation: flashGlowPulse 1.35s ease-out infinite;
+}
+
+.assistant-card[data-state="blush"] .flash-star.s1,
+.assistant-card[data-state="joy"] .flash-star.s1 {
+  transform-origin: 16px 28px;
+  animation: sparkleFlash 1.2s ease-in-out infinite;
+}
+
+.assistant-card[data-state="blush"] .flash-star.s2,
+.assistant-card[data-state="joy"] .flash-star.s2 {
+  transform-origin: 84px 24px;
+  animation: sparkleFlash 1.2s ease-in-out 0.35s infinite;
+}
+
+.assistant-card[data-state="blush"] .flash-star.s3,
+.assistant-card[data-state="joy"] .flash-star.s3 {
+  transform-origin: 85px 73px;
+  animation: sparkleFlash 1.2s ease-in-out 0.65s infinite;
 }
 
 .assistant-card[data-state="blush"] .heart-dot.h1 {
@@ -504,8 +530,13 @@ select:focus-visible {
 }
 
 .assistant-card[data-state="joy"] .orb-eyes-joy,
-.assistant-card[data-state="joy"] .orb-sparkles {
+.assistant-card[data-state="joy"] .orb-sparkles,
+.assistant-card[data-state="joy"] .lumi-flash-burst {
   opacity: 1;
+}
+
+.assistant-card[data-state="joy"] .flash-halo {
+  fill: #fde047;
 }
 
 .assistant-card[data-state="comfort"] .orb-eyes-comfort {
@@ -540,7 +571,7 @@ select:focus-visible {
 /* Cute talking mouth while Lumi speaks aloud */
 .lumi-mouth-talk {
   opacity: 0;
-  transform-origin: 48px 54px;
+  transform-origin: 50px 55px;
 }
 
 .assistant-card[data-talking="true"] .lumi-mouth-smile {
@@ -553,8 +584,8 @@ select:focus-visible {
 }
 
 .orb-sparkles {
-  transform-origin: 48px 48px;
-  animation: orbitSparkle 1.8s linear infinite;
+  transform-origin: 50px 50px;
+  animation: orbitSparkle 1.5s linear infinite;
 }
 
 .orb-body-fill {
@@ -582,7 +613,7 @@ select:focus-visible {
 
 .assistant-card[data-state="blush"] .lumi-cheek {
   fill: #e11d48;
-  opacity: 0.85;
+  opacity: 0.88;
 }
 
 .assistant-card[data-state="joy"] .orb-body-fill {
@@ -722,18 +753,53 @@ select:focus-visible {
 .sound-bars i:nth-child(3) { animation-delay: 0.32s; }
 .sound-bars i:nth-child(4) { animation-delay: 0.1s; }
 
-/* Live spoken words stage */
+/* Tappable live spoken words stage */
 .live-stage {
   width: 100%;
   margin-top: 4px;
   padding: 12px 15px;
   border-radius: var(--radius-md);
   background: var(--bg);
-  border: 1px solid rgba(232, 93, 86, 0.3);
+  border: 1.5px dashed rgba(232, 93, 86, 0.42);
   font-size: 15px;
   line-height: 1.48;
   text-align: left;
-  min-height: 46px;
+  min-height: 50px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.live-stage:hover {
+  border-color: var(--ac);
+  background: var(--surface-alt);
+  box-shadow: var(--shadow-sm);
+}
+
+.live-stage-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.live-edit-pill {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mut);
+  background: var(--surface);
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+
+.live-stage:hover .live-edit-pill {
+  color: var(--ac);
+  border-color: var(--ac);
 }
 
 .live-interim {
@@ -745,7 +811,8 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 4px;
 }
 
@@ -1443,6 +1510,29 @@ body.det #detail {
   margin: 16px 0;
 }
 
+.badge-free {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--ok-soft);
+  color: var(--ok);
+  vertical-align: middle;
+}
+
+.inline-link {
+  color: var(--ac);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.inline-link:hover {
+  color: var(--ac-hover);
+}
+
 /* Section highlight when Lumi just tucked an activity in */
 .area-card.lumi-landed {
   animation: lumiCardLand 1.4s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1454,7 +1544,7 @@ body.det #detail {
   100% { transform: scale(1); box-shadow: var(--shadow-sm); }
 }
 
-/* Keyframes — Casper-inspired Lumi swiping entrance, floating & flying motion */
+/* Keyframes — Casper-inspired Lumi swiping entrance, floating, leaning, zipping & flashing motion */
 @keyframes lumiSwipeIn {
   0% { opacity: 0; transform: translate(-48px, 14px) rotate(-14deg) scale(0.76); }
   55% { opacity: 1; transform: translate(8px, -8px) rotate(6deg) scale(1.05); }
@@ -1490,14 +1580,15 @@ body.det #detail {
 }
 
 @keyframes wakePop {
-  0% { transform: scale(0.88) translateY(2px); }
-  55% { transform: scale(1.1) translateY(-6px); }
-  100% { transform: scale(1) translateY(-2px); }
+  0% { transform: scale(0.9) translateY(2px) rotate(0deg); }
+  55% { transform: scale(1.11) translateY(-6px) rotate(6deg); }
+  100% { transform: scale(1.06) translateY(-3px) rotate(5deg); }
 }
 
-@keyframes ghostListen {
-  0%, 100% { transform: translate(0, -2px) rotate(-2deg) scale(1.02); }
-  50% { transform: translate(2px, -7px) rotate(2.5deg) scale(1.05); }
+/* Leaning forward attentively with a soft pulsing glow */
+@keyframes ghostLeanListen {
+  0%, 100% { transform: translate(1px, -3px) rotate(5deg) scale(1.05); }
+  50% { transform: translate(3px, -7px) rotate(8.5deg) scale(1.09); }
 }
 
 @keyframes armWaveL {
@@ -1510,11 +1601,14 @@ body.det #detail {
   50% { transform: rotate(-22deg); }
 }
 
-@keyframes ghostTidy {
-  0%, 100% { transform: translate(0, -3px) rotate(0deg) scale(1); }
-  25% { transform: translate(-5px, -9px) rotate(-10deg) scale(1.04); }
-  50% { transform: translate(0, -12px) rotate(0deg) scale(1.06); }
-  75% { transform: translate(5px, -8px) rotate(10deg) scale(1.04); }
+/* Playfully zipping & swirling figure-8 motion while organizing the day */
+@keyframes ghostZipSwirl {
+  0% { transform: translate(0, -4px) rotate(0deg) scale(1.02); }
+  20% { transform: translate(-11px, -11px) rotate(-16deg) scale(1.06); }
+  45% { transform: translate(2px, -16px) rotate(12deg) scale(1.08); }
+  70% { transform: translate(12px, -9px) rotate(18deg) scale(1.05); }
+  88% { transform: translate(-4px, -5px) rotate(-8deg) scale(1.03); }
+  100% { transform: translate(0, -4px) rotate(0deg) scale(1.02); }
 }
 
 @keyframes ghostFlyUp {
@@ -1546,12 +1640,24 @@ body.det #detail {
   100% { transform: translateY(-28px) scale(1.2); opacity: 0; }
 }
 
-@keyframes ghostBlushTwirl {
+/* Cute happy / flattered bounce + rosy twirl */
+@keyframes ghostBlushBounce {
   0% { transform: translate(0, 0) scale(1) rotate(0deg); }
-  30% { transform: translate(0, -10px) scale(1.13) rotate(-14deg); }
-  60% { transform: translate(0, -14px) scale(1.15) rotate(360deg); }
-  82% { transform: translate(0, -4px) scale(1.06) rotate(352deg); }
-  100% { transform: translate(0, -2px) scale(1.04) rotate(360deg); }
+  22% { transform: translate(0, -14px) scale(1.14) rotate(-12deg); }
+  48% { transform: translate(0, -5px) scale(1.05) rotate(12deg); }
+  72% { transform: translate(0, -12px) scale(1.12) rotate(-8deg); }
+  100% { transform: translate(0, -2px) scale(1.04) rotate(0deg); }
+}
+
+@keyframes flashGlowPulse {
+  0% { transform: scale(0.86); opacity: 0.55; }
+  50% { transform: scale(1.12); opacity: 0.14; }
+  100% { transform: scale(0.86); opacity: 0.55; }
+}
+
+@keyframes sparkleFlash {
+  0%, 100% { transform: scale(0.45) rotate(0deg); opacity: 0.25; }
+  50% { transform: scale(1.2) rotate(22deg); opacity: 1; }
 }
 
 @keyframes ghostJoySpin {
