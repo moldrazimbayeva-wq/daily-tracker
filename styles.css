@@ -390,7 +390,7 @@ select:focus-visible {
 }
 
 .assistant-card[data-state="blush"] .lumi-body-group {
-  animation: ghostBlushWiggle 1.1s ease-in-out infinite;
+  animation: ghostBlushTwirl 1.5s cubic-bezier(0.34, 1.4, 0.64, 1), ghostBlushWiggle 1.2s ease-in-out 1.5s infinite;
 }
 
 .assistant-card[data-state="blush"] .lumi-arm-l {
@@ -399,6 +399,40 @@ select:focus-visible {
 
 .assistant-card[data-state="blush"] .lumi-arm-r {
   animation: armShyR 1.1s ease-in-out infinite;
+}
+
+.assistant-card[data-state="joy"] {
+  border-color: rgba(245, 158, 11, 0.45);
+  box-shadow: 0 12px 32px rgba(245, 158, 11, 0.16);
+}
+
+.assistant-card[data-state="joy"] .orb-svg {
+  filter: drop-shadow(0 14px 28px rgba(245, 158, 11, 0.38));
+}
+
+.assistant-card[data-state="joy"] .lumi-body-group {
+  animation: ghostJoySpin 1.3s cubic-bezier(0.34, 1.4, 0.64, 1), ghostListen 1.4s ease-in-out 1.3s infinite;
+}
+
+.assistant-card[data-state="joy"] .lumi-arm-l {
+  animation: armWaveL 0.65s ease-in-out infinite;
+}
+
+.assistant-card[data-state="joy"] .lumi-arm-r {
+  animation: armWaveR 0.65s ease-in-out infinite;
+}
+
+.assistant-card[data-state="comfort"] {
+  border-color: rgba(129, 140, 248, 0.45);
+  box-shadow: 0 12px 30px rgba(129, 140, 248, 0.16);
+}
+
+.assistant-card[data-state="comfort"] .orb-svg {
+  filter: drop-shadow(0 12px 26px rgba(129, 140, 248, 0.34));
+}
+
+.assistant-card[data-state="comfort"] .lumi-body-group {
+  animation: ghostComfortSway 3.4s ease-in-out infinite;
 }
 
 .assistant-card[data-state="processing"] .lumi-body-group {
@@ -428,6 +462,8 @@ select:focus-visible {
 
 .orb-eyes-listen,
 .orb-eyes-blush,
+.orb-eyes-joy,
+.orb-eyes-comfort,
 .orb-eyes-process,
 .orb-eyes-done,
 .orb-sparkles,
@@ -439,6 +475,8 @@ select:focus-visible {
 
 .assistant-card[data-state="listening"] .orb-eyes-idle,
 .assistant-card[data-state="blush"] .orb-eyes-idle,
+.assistant-card[data-state="joy"] .orb-eyes-idle,
+.assistant-card[data-state="comfort"] .orb-eyes-idle,
 .assistant-card[data-state="processing"] .orb-eyes-idle,
 .assistant-card[data-state="done"] .orb-eyes-idle {
   opacity: 0;
@@ -463,6 +501,15 @@ select:focus-visible {
 
 .assistant-card[data-state="blush"] .heart-dot.h3 {
   animation: heartFloat 1.6s ease-out 0.65s infinite;
+}
+
+.assistant-card[data-state="joy"] .orb-eyes-joy,
+.assistant-card[data-state="joy"] .orb-sparkles {
+  opacity: 1;
+}
+
+.assistant-card[data-state="comfort"] .orb-eyes-comfort {
+  opacity: 1;
 }
 
 .assistant-card[data-state="processing"] .orb-eyes-process,
@@ -536,6 +583,48 @@ select:focus-visible {
 .assistant-card[data-state="blush"] .lumi-cheek {
   fill: #e11d48;
   opacity: 0.85;
+}
+
+.assistant-card[data-state="joy"] .orb-body-fill {
+  fill: url(#lumiGradJoy);
+  stroke: #fbbf24;
+}
+
+.assistant-card[data-state="joy"] .lumi-aura-circle {
+  fill: url(#lumiAuraJoy);
+}
+
+.assistant-card[data-state="comfort"] .orb-body-fill {
+  fill: url(#lumiGradComfort);
+  stroke: #a5b4fc;
+}
+
+.assistant-card[data-state="comfort"] .lumi-aura-circle {
+  fill: url(#lumiAuraComfort);
+}
+
+.assistant-card[data-state="joy"] .speech-bubble {
+  background: #fefce8;
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #713f12;
+}
+
+:root[data-theme="dark"] .assistant-card[data-state="joy"] .speech-bubble {
+  background: #362809;
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fef08a;
+}
+
+.assistant-card[data-state="comfort"] .speech-bubble {
+  background: #eef2ff;
+  border-color: rgba(129, 140, 248, 0.38);
+  color: #312e81;
+}
+
+:root[data-theme="dark"] .assistant-card[data-state="comfort"] .speech-bubble {
+  background: #1e2040;
+  border-color: rgba(165, 180, 252, 0.4);
+  color: #e0e7ff;
 }
 
 /* Speech Bubble above centered Lumi */
@@ -1455,6 +1544,26 @@ body.det #detail {
   0% { transform: translateY(0) scale(0.6); opacity: 0; }
   25% { opacity: 0.9; }
   100% { transform: translateY(-28px) scale(1.2); opacity: 0; }
+}
+
+@keyframes ghostBlushTwirl {
+  0% { transform: translate(0, 0) scale(1) rotate(0deg); }
+  30% { transform: translate(0, -10px) scale(1.13) rotate(-14deg); }
+  60% { transform: translate(0, -14px) scale(1.15) rotate(360deg); }
+  82% { transform: translate(0, -4px) scale(1.06) rotate(352deg); }
+  100% { transform: translate(0, -2px) scale(1.04) rotate(360deg); }
+}
+
+@keyframes ghostJoySpin {
+  0% { transform: translate(0, 0) scale(1) rotate(0deg); }
+  35% { transform: translate(6px, -16px) scale(1.14) rotate(185deg); }
+  70% { transform: translate(-4px, -12px) scale(1.1) rotate(370deg); }
+  100% { transform: translate(0, -2px) scale(1.02) rotate(360deg); }
+}
+
+@keyframes ghostComfortSway {
+  0%, 100% { transform: translate(0, 0) rotate(-3deg) scale(1.02); }
+  50% { transform: translate(0, -6px) rotate(3deg) scale(1.04); }
 }
 
 @keyframes ghostBlushWiggle {
