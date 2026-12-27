@@ -9,6 +9,8 @@ import {
   parseAiOperations,
   detectLanguage,
   detectCompanionIntent,
+  hasTaskIntent,
+  extractTaskPortion,
   parseAiCompanionResponse
 } from '../parser.js';
 
@@ -242,5 +244,43 @@ test('parseAiCompanionResponse parses companion reply, blush mood, language, and
   assert.equal(parsed.operations.length, 1);
   assert.equal(parsed.operations[0].min, 60);
 });
+
+test('hasTaskIntent only flags real activities/tasks and keeps feelings, compliments, and casual chat out of tasks', () => {
+  assert.equal(hasTaskIntent('I did fitness for 1 hour', USER_AREAS, []), true);
+  assert.equal(hasTaskIntent('They did cleaning for 30 minutes', USER_AREAS, []), true);
+  assert.equal(hasTaskIntent('We did pottery today', USER_AREAS, []), true);
+
+  assert.equal(hasTaskIntent('My Lumi is cute', USER_AREAS, []), false);
+  assert.equal(hasTaskIntent("I'm really tired today", USER_AREAS, []), false);
+  assert.equal(hasTaskIntent('What a lovely rainy evening', USER_AREAS, []), false);
+  assert.equal(hasTaskIntent('Haha do a spin!', USER_AREAS, []), false);
+});
+
+test('detectCompanionIntent returns joy, comfort, blush, and casual chat without falsely adding tasks', () => {
+  const myLumi = detectCompanionIntent('My Lumi is cute', USER_AREAS, []);
+  assert.equal(myLumi.isCompanionOnly, true);
+  assert.equal(myLumi.mood, 'blush');
+
+  const tired = detectCompanionIntent("I'm really tired today", USER_AREAS, []);
+  assert.equal(tired.isCompanionOnly, true);
+  assert.equal(tired.mood, 'comfort');
+
+  const playful = detectCompanionIntent('Haha do a spin Lumi!', USER_AREAS, []);
+  assert.equal(playful.isCompanionOnly, true);
+  assert.equal(playful.mood, 'joy');
+
+  const casual = detectCompanionIntent('What a lovely rainy evening', USER_AREAS, []);
+  assert.equal(casual.isCompanionOnly, true);
+  assert.equal(casual.mood, 'chat');
+});
+
+test('extractTaskPortion strips pure compliment clauses so mixed messages do not leak into Inbox', () => {
+  const cleaned = extractTaskPortion('You are so cute Lumi, I did fitness for 1 hour', USER_AREAS, []);
+  const ops = parseTranscriptLocal(cleaned, USER_AREAS, []);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].areaId, 'area_fit');
+  assert.equal(ops[0].min, 60);
+});
+
 
 

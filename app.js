@@ -3,6 +3,7 @@ import {
   parseTranscriptLocal,
   askLumiWithAI,
   detectCompanionIntent,
+  extractTaskPortion,
   detectLanguage,
   speechLangFor,
   stripTriggerWord,
@@ -17,6 +18,8 @@ import {
   playSortedChime,
   playUndoSound,
   playBlushSound,
+  playJoySound,
+  playComfortSound,
   speakLumiReply,
   stopLumiSpeech
 } from './sounds.js';
@@ -293,7 +296,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
     tidyBar.hidden = false;
     sortedBtn.disabled = true;
   } else if (nextState === 'blush') {
-    hint.innerHTML = hintHtml || '<span>Lumi is blushing! Tap Lumi to chat or share your day.</span>';
+    hint.innerHTML = hintHtml || '<span>Lumi is blushing and twirling! Tap Lumi to chat or share your day.</span>';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -302,7 +305,29 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
       if (assistantState === 'blush') {
         setAssistantUI('idle', nextIdleGreeting());
       }
-    }, 6000);
+    }, 6200);
+  } else if (nextState === 'joy') {
+    hint.innerHTML = hintHtml || '<span>Lumi is beaming with joy! Tap Lumi anytime.</span>';
+    listenControls.hidden = true;
+    liveStage.hidden = true;
+    tidyBar.hidden = true;
+    sortedBtn.disabled = false;
+    doneResetTimer = setTimeout(() => {
+      if (assistantState === 'joy') {
+        setAssistantUI('idle', nextIdleGreeting());
+      }
+    }, 6200);
+  } else if (nextState === 'comfort') {
+    hint.innerHTML = hintHtml || '<span>Lumi is right here with you. Take it easy, friend.</span>';
+    listenControls.hidden = true;
+    liveStage.hidden = true;
+    tidyBar.hidden = true;
+    sortedBtn.disabled = false;
+    doneResetTimer = setTimeout(() => {
+      if (assistantState === 'comfort') {
+        setAssistantUI('idle', nextIdleGreeting());
+      }
+    }, 7000);
   } else if (nextState === 'chat') {
     hint.innerHTML = hintHtml || '<span>Tap Lumi anytime to keep chatting or log an activity.</span>';
     listenControls.hidden = true;
@@ -593,15 +618,21 @@ function startListening() {
 
 /* ---------------- Sorting, Auto-Correction & Applying ---------------- */
 
+function playMoodSound(mood) {
+  if (mood === 'blush') playBlushSound();
+  else if (mood === 'joy') playJoySound();
+  else if (mood === 'comfort') playComfortSound();
+  else playWakeSound();
+}
+
 function showCompanionReply(reply, { mood = 'chat', lang = 'en', aiFallbackWarning = null } = {}) {
   $('#say').value = '';
   if (SpeechRec) {
     $('#typeDrawer').hidden = true;
     $('#typeToggleBtn').textContent = '⌨️ Type instead';
   }
-  const uiState = mood === 'blush' ? 'blush' : 'chat';
-  if (uiState === 'blush') playBlushSound();
-  else playWakeSound();
+  const uiState = ['blush', 'joy', 'comfort'].includes(mood) ? mood : 'chat';
+  playMoodSound(uiState);
 
   setAssistantUI(uiState, reply);
   speakReply(reply, lang);
@@ -631,7 +662,7 @@ async function handleSort() {
   const localIntent = detectCompanionIntent(cleanedText, state.areas, todayEntries);
   const detectedLang = localIntent?.lang || detectLanguage(cleanedText);
 
-  // Instant playful companion reaction in local mode (no API key) when user is chatting or complimenting Lumi
+  // Instant playful companion reaction in local mode (no API key) whenever there is no real task intent
   if (!apiKey && localIntent && localIntent.isCompanionOnly) {
     hideBanner();
     showCompanionReply(localIntent.reply, { mood: localIntent.mood, lang: detectedLang });
@@ -658,7 +689,7 @@ async function handleSort() {
 
   await minBeat;
 
-  // AI companion mode returned pure chat/compliment/answer with no tracker ops
+  // AI companion mode returned pure chat/emotion/compliment/question with no tracker ops
   if (aiResp && !aiResp.operations.length && aiResp.reply) {
     showCompanionReply(aiResp.reply, {
       mood: aiResp.mood || 'chat',
@@ -667,7 +698,7 @@ async function handleSort() {
     return;
   }
 
-  // Fallback to local companion intent if AI failed on a chat/compliment message
+  // Fallback to local companion intent if AI failed on a non-task message
   if (!aiResp && localIntent && localIntent.isCompanionOnly) {
     showCompanionReply(localIntent.reply, {
       mood: localIntent.mood,
@@ -677,11 +708,14 @@ async function handleSort() {
     return;
   }
 
-  const ops = aiResp ? aiResp.operations : parseTranscriptLocal(cleanedText, state.areas, todayEntries);
+  const taskText = localIntent ? extractTaskPortion(cleanedText, state.areas, todayEntries) : cleanedText;
+  const ops = aiResp ? aiResp.operations : parseTranscriptLocal(taskText, state.areas, todayEntries);
 
   if (!ops.length) {
-    setAssistantUI('idle', "Hmm, I couldn't spot a clear activity there. Try telling me again!");
-    if (aiFallbackWarning) showBanner(aiFallbackWarning, { warn: true });
+    showCompanionReply(
+      localIntent?.reply || "Lumi is right here listening! Say 'I did ...' anytime you want me to log a task.",
+      { mood: localIntent?.mood || 'chat', lang: detectedLang, aiFallbackWarning }
+    );
     return;
   }
 
@@ -778,7 +812,7 @@ function applyOperations(ops, {
   const summaryParts = [];
   if (updatedCount) summaryParts.push(highlights.filter((h) => h.startsWith('updated')).join(', '));
   if (addedCount - inboxCount > 0) summaryParts.push(`tucked ${addedCount - inboxCount} ${addedCount - inboxCount === 1 ? 'activity' : 'activities'} in`);
-  if (inboxCount) summaryParts.push(`${inboxCount} placed in Other / Inbox`);
+  if (inboxCount) summaryParts.push(`tucked ${inboxCount} ${inboxCount === 1 ? 'item' : 'items'} into Other / Inbox`);
   if (deletedCount) summaryParts.push(`removed ${deletedCount}`);
 
   const summaryText = summaryParts.length
@@ -786,10 +820,10 @@ function applyOperations(ops, {
     : 'All done!';
 
   const bubbleMessage = companionReply || summaryText;
-  const finalState = companionMood === 'blush' ? 'blush' : 'done';
+  const finalState = ['blush', 'joy', 'comfort'].includes(companionMood) ? companionMood : 'done';
 
-  if (finalState === 'blush') playBlushSound();
-  else playSortedChime();
+  if (finalState === 'done') playSortedChime();
+  else playMoodSound(finalState);
 
   setAssistantUI(finalState, bubbleMessage);
   speakReply(bubbleMessage, replyLang);

@@ -165,6 +165,34 @@ export function playBlushSound() {
   } catch (_) {}
 }
 
+/**
+ * Playful sparkling twinkle arpeggio when Lumi spins with joy!
+ */
+export function playJoySound() {
+  try {
+    const ctx = getContext();
+    if (!ctx) return;
+    const notes = [587.33, 739.99, 880, 1174.66]; // D5, F#5, A5, D6
+    notes.forEach((f, i) => {
+      playTone(ctx, { type: 'sine', startFreq: f, endFreq: f * 1.04, delay: i * 0.055, duration: 0.18, gain: 0.055 });
+      playTone(ctx, { type: 'triangle', startFreq: f * 2, endFreq: f * 2, delay: i * 0.055, duration: 0.12, gain: 0.015 });
+    });
+  } catch (_) {}
+}
+
+/**
+ * Soft, warm lullaby chord when Lumi comforts you on a tiring or tough day.
+ */
+export function playComfortSound() {
+  try {
+    const ctx = getContext();
+    if (!ctx) return;
+    playTone(ctx, { type: 'sine', startFreq: 392, endFreq: 392, delay: 0, duration: 0.42, gain: 0.04 });
+    playTone(ctx, { type: 'sine', startFreq: 493.88, endFreq: 493.88, delay: 0.07, duration: 0.45, gain: 0.035 });
+    playTone(ctx, { type: 'sine', startFreq: 587.33, endFreq: 587.33, delay: 0.15, duration: 0.5, gain: 0.03 });
+  } catch (_) {}
+}
+
 export function stopLumiSpeech() {
   try {
     if (typeof window !== 'undefined' && window.speechSynthesis) {

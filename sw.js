@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lumi-v7';
+const CACHE_NAME = 'lumi-v8';
 const PRECACHE_ASSETS = [
   './',
   'index.html',

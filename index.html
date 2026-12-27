@@ -63,20 +63,42 @@
                   <stop offset="76%" stop-color="#fb7185"/>
                   <stop offset="100%" stop-color="#f43f5e"/>
                 </radialGradient>
+                <!-- Sunny playful joy gradient -->
+                <radialGradient id="lumiGradJoy" cx="38%" cy="28%" r="72%">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="40%" stop-color="#fef9c3"/>
+                  <stop offset="80%" stop-color="#fde047"/>
+                  <stop offset="100%" stop-color="#f59e0b"/>
+                </radialGradient>
+                <!-- Gentle comforting lavender-sky gradient -->
+                <radialGradient id="lumiGradComfort" cx="38%" cy="28%" r="72%">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="45%" stop-color="#eef2ff"/>
+                  <stop offset="82%" stop-color="#c7d2fe"/>
+                  <stop offset="100%" stop-color="#a5b4fc"/>
+                </radialGradient>
                 <radialGradient id="lumiAura" cx="50%" cy="50%" r="50%">
                   <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.52"/>
                   <stop offset="100%" stop-color="#bae6fd" stop-opacity="0"/>
                 </radialGradient>
                 <radialGradient id="lumiAuraBlush" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#fda4af" stop-opacity="0.58"/>
+                  <stop offset="0%" stop-color="#fda4af" stop-opacity="0.62"/>
                   <stop offset="100%" stop-color="#fda4af" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="lumiAuraJoy" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#fde047" stop-opacity="0.58"/>
+                  <stop offset="100%" stop-color="#fde047" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="lumiAuraComfort" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#c7d2fe" stop-opacity="0.58"/>
+                  <stop offset="100%" stop-color="#c7d2fe" stop-opacity="0"/>
                 </radialGradient>
               </defs>
 
               <!-- Soft drifting shadow beneath Lumi -->
               <ellipse class="lumi-shadow" cx="48" cy="87" rx="19" ry="4.2" fill="#64748b" opacity="0.22"/>
 
-              <!-- Orbiting sparkles while tidying -->
+              <!-- Orbiting sparkles while tidying or joyful -->
               <g class="orb-sparkles">
                 <path d="M48 2 L49.6 6.4 L54 8 L49.6 9.6 L48 14 L46.4 9.6 L42 8 L46.4 6.4 Z" fill="#fbbf24"/>
                 <circle cx="88" cy="50" r="3.4" fill="#38bdf8"/>
@@ -146,6 +168,26 @@
                   <path d="M 52.5 43 Q 58.5 36.5 64.5 43" fill="none" stroke="#4c0519" stroke-width="2.9" stroke-linecap="round"/>
                   <path class="lumi-mouth-smile" d="M 42.5 52.5 Q 45.2 56.2 48 53.5 Q 50.8 56.2 53.5 52.5" fill="none" stroke="#4c0519" stroke-width="2.5" stroke-linecap="round"/>
                   <ellipse class="lumi-mouth-talk" cx="48" cy="54.5" rx="3.5" ry="3" fill="#4c0519"/>
+                </g>
+
+                <!-- Joyful / playful starry face -->
+                <g class="orb-eyes-joy">
+                  <path d="M 31 41.5 Q 37.5 34 44 41.5" fill="none" stroke="#451a03" stroke-width="3" stroke-linecap="round"/>
+                  <path d="M 52 41.5 Q 58.5 34 65 41.5" fill="none" stroke="#451a03" stroke-width="3" stroke-linecap="round"/>
+                  <path class="lumi-mouth-smile" d="M 41 51 Q 48 60 55 51 Z" fill="#451a03"/>
+                  <ellipse class="lumi-mouth-talk" cx="48" cy="54.5" rx="4" ry="3.4" fill="#451a03"/>
+                </g>
+
+                <!-- Comforting / empathetic caring face -->
+                <g class="orb-eyes-comfort">
+                  <ellipse cx="37.5" cy="42" rx="6.2" ry="7" fill="#1e1b4b"/>
+                  <ellipse cx="58.5" cy="42" rx="6.2" ry="7" fill="#1e1b4b"/>
+                  <circle cx="39.5" cy="39.2" r="2.6" fill="#ffffff"/>
+                  <circle cx="60.5" cy="39.2" r="2.6" fill="#ffffff"/>
+                  <path d="M 31 33.5 Q 37 31 42.5 34" fill="none" stroke="#4338ca" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+                  <path d="M 65 33.5 Q 59 31 53.5 34" fill="none" stroke="#4338ca" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+                  <path class="lumi-mouth-smile" d="M 43.5 53.5 Q 48 56.5 52.5 53.5" fill="none" stroke="#1e1b4b" stroke-width="2.4" stroke-linecap="round"/>
+                  <ellipse class="lumi-mouth-talk" cx="48" cy="54.5" rx="3.4" ry="2.8" fill="#1e1b4b"/>
                 </g>
 
                 <!-- Processing / tidying face: sweet focused happy eyes -->
