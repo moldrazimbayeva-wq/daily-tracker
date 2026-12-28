@@ -24,6 +24,7 @@ import {
   speakLumiReply,
   stopLumiSpeech
 } from './sounds.js';
+import { initLumiMascot } from './mascot.js';
 
 const STORAGE_KEY = 'daily-tracker-v3';
 const LEGACY_KEYS = ['tracker-v1', 'daily-tracker-v2'];
@@ -2110,5 +2111,6 @@ if (!SpeechRec) {
 }
 
 syncSoundBtn();
+initLumiMascot($('#assistantCard'));
 setAssistantUI('idle', defaultIdleBubble());
 render();
