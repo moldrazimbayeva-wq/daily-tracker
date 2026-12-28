@@ -1498,13 +1498,13 @@ export function speechLangFor(lang) {
 }
 
 const DIRECT_AFFECTION_RE =
-  /(?:^|[^\p{L}])(?:cute|cutie|cutie\s+pie|sweetie\s+pie|my\s+pie|sweetie|honey|sweetheart|cupcake|muffin|pumpkin|sunshine|bestie|pookie|baby|babe|adorable|sweet|sweetest|kind|kindest|angel|precious|darling|good\s+(?:job|ghost|buddy|spirit|lumi|girl|boy)|love\s+(?:you|u|lumi|my\s+lumi)|i\s+like\s+(?:you|lumi)|my\s+(?:lumi|loomi|lumie|little\s+ghost|ghost|buddy|love)|милая|милый|добрая|добрый|умница|молодец|люблю\s+тебя|обожаю|ты\s+лучшая|ты\s+лучший|красавица|лапочка|солнышко|зайка|котик|lief|schattig|schatje|je\s+bent\s+de\s+beste|linda|lindo|cari[ñn]o|te\s+quiero|eres\s+genial|s[uü][sß]|schatz|ich\s+mag\s+dich|mignon|mignonne|gentil|gentille|mon\s+chou|je\s+t'aime|сүйкімді|жаным|жақсысың)(?![\p{L}])/iu;
+  /(?:^|[^\p{L}])(?:cute|cutie|cutie\s+pie|sweetie\s+pie|my\s+pie|sweetie|honey|sweetheart|cupcake|muffin|pumpkin|sunshine|bestie|pookie|baby|babe|adorable|sweet|sweetest|kind|kindest|angel|precious|darling|good\s+(?:job|ghost|buddy|spirit|lazlu|lumi|girl|boy)|love\s+(?:you|u|lazlu|my\s+lazlu|lumi|my\s+lumi)|i\s+like\s+(?:you|lazlu|lumi)|my\s+(?:lazlu|lazloo|lumi|loomi|lumie|little\s+ghost|ghost|buddy|love)|милая|милый|добрая|добрый|умница|молодец|люблю\s+тебя|обожаю|ты\s+лучшая|ты\s+лучший|красавица|лапочка|солнышко|зайка|котик|lief|schattig|schatje|je\s+bent\s+de\s+beste|linda|lindo|cari[ñn]o|te\s+quiero|eres\s+genial|s[uü][sß]|schatz|ich\s+mag\s+dich|mignon|mignonne|gentil|gentille|mon\s+chou|je\s+t'aime|сүйкімді|жаным|жақсысың)(?![\p{L}])/iu;
 
 const PRAISE_ADJ_RE =
   /(?:^|[^\p{L}])(?:pretty|lovely|beautiful|smart|clever|genius|amazing|awesome|wonderful|best|great|helpful|cool|fine|nice|хорошая|хороший|классная|классный|крутая|супер|geweldig|knap|bonita|bonito|incre[ií]ble|wunderbar|lieb|nett|керемет|әдемі)(?![\p{L}])/iu;
 
 const ADDRESS_LUMI_RE =
-  /(?:^|[^\p{L}])(?:you|you're|u|lumi|loomi|lumie|lummy|луми|ты|тебя|тебе|jij|je|t[uú]|eres|du|tu|сен)(?![\p{L}])/iu;
+  /(?:^|[^\p{L}])(?:you|you're|u|lazlu|lazloo|лазлу|lumi|loomi|lumie|lummy|луми|ты|тебя|тебе|jij|je|t[uú]|eres|du|tu|сен)(?![\p{L}])/iu;
 
 const COMPLIMENT_RE = {
   test(s) {
@@ -1513,7 +1513,7 @@ const COMPLIMENT_RE = {
 };
 
 const CALL_LUMI_ONLY_RE =
-  /^(?:(?:hey|hi|hello|oh|yo|aww+|heyy+|my|little|sweet|привет|эй|ой|моя|мой|hoi|hola|hallo|salut|сәлем)[\s,!?.]*)?(?:lumi|loomi|lumie|lummy|луми)(?:[\s,!?.]+(?:lumi|loomi|lumie|lummy|луми))*[\s,!?.]*$/iu;
+  /^(?:(?:hey|hi|hello|oh|yo|aww+|heyy+|my|little|sweet|привет|эй|ой|моя|мой|hoi|hola|hallo|salut|сәлем)[\s,!?.]*)?(?:lazlu|lazloo|лазлу|lumi|loomi|lumie|lummy|луми)(?:[\s,!?.]+(?:lazlu|lazloo|лазлу|lumi|loomi|lumie|lummy|луми))*[\s,!?.]*$/iu;
 
 const PLAYFUL_JOY_RE =
   /(?:^|[^\p{L}])(?:haha+|hehe+|hihi+|lol|lmao|funny|hilarious|yay+|woohoo|hurray|awesome\s+news|great\s+news|so\s+happy|super\s+happy|excited|let'?s\s+play|play\s+with\s+me|do\s+a\s+(?:spin|twirl|trick|flip|dance)|spin\s+around|turn\s+around|twirl|dance|fly\s+around|boo!?|хаха+|хихи+|ура+|весело|смешно|покружись|потанцуй|поиграем|я\s+счастлив|радостно|blij|grappig|dansen|jaja+|feliz|bailar|lustig|tanzen|joyeux|danser|қуаныштымын)(?![\p{L}])/iu;
@@ -1550,175 +1550,175 @@ const REPLIES = {
   blush_compliment: {
     en: [
       "Aww, you're making me glow! Tell me about your day.",
-      "Hehe, stop it — you're making Lumi turn bright pink! You're the sweetest!",
-      "Aww, my heart is sparkling! Lumi is blushing so much right now!"
+      "Hehe, stop it — you're making Lazlu turn bright pink! You're the sweetest!",
+      "Aww, my heart is sparkling! Lazlu is blushing so much right now!"
     ],
     ru: [
-      'Ой, не смущай меня — Луми вся покраснела и закружилась! Спасибо, друг!',
+      'Ой, не смущай меня — Лазлу вся покраснела и закружилась! Спасибо, друг!',
       'Хи-хи, я прямо розовею от радости! Ты такой добрый!',
-      'Ах, спасибо! Луми сейчас светится, кружится и вся краснеет!'
+      'Ах, спасибо! Лазлу сейчас светится, кружится и вся краснеет!'
     ],
     kk: [
-      'Ой, ұялтып жібердің ғой — Луми қызарып кетті! Рахмет, досым!',
-      'Хи-хи, көп рахмет! Луми өте қуанышты!'
+      'Ой, ұялтып жібердің ғой — Лазлу қызарып кетті! Рахмет, досым!',
+      'Хи-хи, көп рахмет! Лазлу өте қуанышты!'
     ],
     nl: [
-      'Aww, wat lief! Lumi wordt helemaal roze en draait een rondje van blijdschap!',
-      'Hihi, dankjewel! Nu bloost Lumi helemaal!'
+      'Aww, wat lief! Lazlu wordt helemaal roze en draait een rondje van blijdschap!',
+      'Hihi, dankjewel! Nu bloost Lazlu helemaal!'
     ],
     es: [
-      '¡Ay, qué lindo! ¡Haces que Lumi se ponga toda rosita y dé vueltas de alegría! ¡Gracias!',
+      '¡Ay, qué lindo! ¡Haces que Lazlu se ponga toda rosita y dé vueltas de alegría! ¡Gracias!',
       '¡Jiji, me estoy sonrojando! ¡Eres muy amable!'
     ],
     de: [
-      'Aww, hör auf — Lumi wird ganz rosa und dreht sich vor Freude! Danke, mein Freund!',
+      'Aww, hör auf — Lazlu wird ganz rosa und dreht sich vor Freude! Danke, mein Freund!',
       'Hihi, jetzt werde ich ganz rot! Wie lieb von dir!'
     ],
     fr: [
-      'Aww, arrête — tu fais rougir Lumi tout en rose ! Merci !',
+      'Aww, arrête — tu fais rougir Lazlu tout en rose ! Merci !',
       'Hihi, je rougis et je tournoie de joie ! Tu es tellement gentil !'
     ]
   },
   call_lumi: {
     en: [
-      "Hehe, yes? Lumi is right here and blushing! What's on your mind?",
-      "Ooh, you called me! Lumi is floating right beside you — tell me anything!",
-      "Lumi, Lumi! Hehe, I'm here and glowing! How can I help you today?"
+      "Hehe, yes? Lazlu is right here and blushing! What's on your mind?",
+      "Ooh, you called me! Lazlu is floating right beside you — tell me anything!",
+      "Lazlu, Lazlu! Hehe, I'm here and glowing! How can I help you today?"
     ],
     ru: [
-      'Хи-хи, да-да! Луми прямо здесь! Что расскажешь?',
-      'Ой, ты меня позвал! Луми рядом — слушаю тебя!'
+      'Хи-хи, да-да! Лазлу прямо здесь! Что расскажешь?',
+      'Ой, ты меня позвал! Лазлу рядом — слушаю тебя!'
     ],
-    kk: ['Хи-хи, иә! Луми осында! Не жаңалық бар?'],
-    nl: ['Hihi, ja? Lumi is hier! Vertel maar!'],
-    es: ['¡Jiji, sí! ¡Lumi está aquí mismito! ¿Qué me cuentas?'],
-    de: ['Hihi, ja? Lumi ist genau hier! Was gibt es Neues?'],
-    fr: ['Hihi, oui ? Lumi est juste là ! Quoi de neuf ?']
+    kk: ['Хи-хи, иә! Лазлу осында! Не жаңалық бар?'],
+    nl: ['Hihi, ja? Lazlu is hier! Vertel maar!'],
+    es: ['¡Jiji, sí! ¡Lazlu está aquí mismito! ¿Qué me cuentas?'],
+    de: ['Hihi, ja? Lazlu ist genau hier! Was gibt es Neues?'],
+    fr: ['Hihi, oui ? Lazlu est juste là ! Quoi de neuf ?']
   },
   playful_joy: {
     en: [
-      "Wheee! Look at Lumi twirl! I love seeing you in such a bright mood!",
-      "Hehe, yay! Lumi is doing a happy little loop-de-loop for you!",
-      "Woohoo! That makes Lumi glow like a little star! Tell me more!"
+      "Wheee! Look at Lazlu twirl! I love seeing you in such a bright mood!",
+      "Hehe, yay! Lazlu is doing a happy little loop-de-loop for you!",
+      "Woohoo! That makes Lazlu glow like a little star! Tell me more!"
     ],
     ru: [
-      'Уиии! Смотри, как Луми кружится! Обожаю, когда у тебя такое классное настроение!',
-      'Хи-хи, ура! Луми прямо сияет и танцует в воздухе для тебя!'
+      'Уиии! Смотри, как Лазлу кружится! Обожаю, когда у тебя такое классное настроение!',
+      'Хи-хи, ура! Лазлу прямо сияет и танцует в воздухе для тебя!'
     ],
-    kk: ['Уиии! Луми қуанып айналып билеп жатыр! Көңіл-күйің керемет екен!'],
-    nl: ['Joepie! Kijk Lumi eens ronddraaien! Wat fijn om je zo vrolijk te horen!'],
-    es: ['¡Yupi! ¡Mira cómo gira Lumi! ¡Me encanta verte tan feliz!'],
-    de: ['Juhu! Schau mal, wie Lumi sich dreht! Wie schön, dass du so gut drauf bist!'],
-    fr: ['Youpi ! Regarde Lumi tournoyer ! J’adore te voir si joyeux !']
+    kk: ['Уиии! Лазлу қуанып айналып билеп жатыр! Көңіл-күйің керемет екен!'],
+    nl: ['Joepie! Kijk Lazlu eens ronddraaien! Wat fijn om je zo vrolijk te horen!'],
+    es: ['¡Yupi! ¡Mira cómo gira Lazlu! ¡Me encanta verte tan feliz!'],
+    de: ['Juhu! Schau mal, wie Lazlu sich dreht! Wie schön, dass du so gut drauf bist!'],
+    fr: ['Youpi ! Regarde Lazlu tournoyer ! J’adore te voir si joyeux !']
   },
   comfort_empathy: {
     en: [
-      "Aww, come here friend… it's totally okay to rest. Lumi is floating right beside you, take a gentle breath.",
-      "I hear you, friend. Tough days happen — be soft with yourself tonight. Lumi is always here for you.",
+      "Aww, come here friend… it's totally okay to rest. Lazlu is floating right beside you, take a gentle breath.",
+      "I hear you, friend. Tough days happen — be soft with yourself tonight. Lazlu is always here for you.",
       "Sending you the warmest little ghost hug. You don't have to do everything today — just breathe."
     ],
     ru: [
-      'Ой, иди сюда, друг… Отдыхать — это совершенно нормально. Луми рядом, сделай спокойный вдох.',
-      'Я тебя слышу, друг. Бывают непростые дни — побереги себя сегодня. Луми всегда рядом.',
+      'Ой, иди сюда, друг… Отдыхать — это совершенно нормально. Лазлу рядом, сделай спокойный вдох.',
+      'Я тебя слышу, друг. Бывают непростые дни — побереги себя сегодня. Лазлу всегда рядом.',
       'Посылаю тебе самые тёплые объятия. Тебе не нужно успевать всё сегодня — просто передохни.'
     ],
-    kk: ['Жаным-ау, демалу өте маңызды. Луми әрқашан сенің жаныңда — терең тыныс ал.'],
-    nl: ['Aww, kom maar even op adem. Het is helemaal oké om rust te nemen — Lumi is bij je.'],
-    es: ['Ay, amigo… está totalmente bien descansar. Lumi está aquí contigo, respira despacito.'],
-    de: ['Aww, komm mal her… es ist völlig okay auszuruhen. Lumi ist genau bei dir.'],
-    fr: ['Aww, viens là… c’est tout à fait normal de te reposer. Lumi est juste à côté de toi.']
+    kk: ['Жаным-ау, демалу өте маңызды. Лазлу әрқашан сенің жаныңда — терең тыныс ал.'],
+    nl: ['Aww, kom maar even op adem. Het is helemaal oké om rust te nemen — Lazlu is bij je.'],
+    es: ['Ay, amigo… está totalmente bien descansar. Lazlu está aquí contigo, respira despacito.'],
+    de: ['Aww, komm mal her… es ist völlig okay auszuruhen. Lazlu ist genau bei dir.'],
+    fr: ['Aww, viens là… c’est tout à fait normal de te reposer. Lazlu est juste à côté de toi.']
   },
   how_are_you: {
     en: [
-      "Lumi is doing wonderfully — feeling light, floaty, and happy! How are you doing today?",
-      "I'm glowing and feeling great! Lumi is always kind and ready for you. How's your day?",
-      "Lumi is fine and floating happily! Tell me how your day is going, friend."
+      "Lazlu is doing wonderfully — feeling light, floaty, and happy! How are you doing today?",
+      "I'm glowing and feeling great! Lazlu is always kind and ready for you. How's your day?",
+      "Lazlu is fine and floating happily! Tell me how your day is going, friend."
     ],
     ru: [
-      'У Луми всё замечательно — парю от радости и вся свечусь! А как у тебя дела?',
-      'Луми в прекрасном настроении! Как проходит твой день, друг?'
+      'У Лазлу всё замечательно — парю от радости и вся свечусь! А как у тебя дела?',
+      'Лазлу в прекрасном настроении! Как проходит твой день, друг?'
     ],
-    kk: ['Лумиде бәрі керемет, қуанып ұшып жүрмін! Өзің қалайсың, досым?'],
-    nl: ['Met Lumi gaat het super — lekker licht en vrolijk! Hoe gaat het met jou vandaag?'],
-    es: ['¡Lumi está súper bien, flotando de alegría! ¿Y tú cómo estás hoy?'],
-    de: ['Lumi geht es wunderbar — ganz leicht und fröhlich! Wie geht es dir heute?'],
-    fr: ['Lumi va à merveille — toute légère et joyeuse ! Et toi, comment vas-tu ?']
+    kk: ['Лазлуда бәрі керемет, қуанып ұшып жүрмін! Өзің қалайсың, досым?'],
+    nl: ['Met Lazlu gaat het super — lekker licht en vrolijk! Hoe gaat het met jou vandaag?'],
+    es: ['¡Lazlu está súper bien, flotando de alegría! ¿Y tú cómo estás hoy?'],
+    de: ['Lazlu geht es wunderbar — ganz leicht und fröhlich! Wie geht es dir heute?'],
+    fr: ['Lazlu va à merveille — toute légère et joyeuse ! Et toi, comment vas-tu ?']
   },
   identity_help: {
     en: [
-      "I'm Lumi, your friendly floating companion! Chat with me anytime in any language, or say things like 'I did fitness for 1 hour' and I'll tuck them neatly into your sections!"
+      "I'm Lazlu, your friendly floating companion! Chat with me anytime in any language, or say things like 'I did fitness for 1 hour' and I'll tuck them neatly into your sections!"
     ],
     ru: [
-      'Я Луми — твой добрый летающий помощник! Со мной можно просто болтать на любом языке, а если скажешь «я занимался фитнесом 1 час», я аккуратно запишу это в нужный раздел!'
+      'Я Лазлу — твой добрый летающий помощник! Со мной можно просто болтать на любом языке, а если скажешь «я занимался фитнесом 1 час», я аккуратно запишу это в нужный раздел!'
     ],
-    kk: ['Мен Лумимін — сенің мейірімді көмекшің! Кез келген тілде сөйлесе аласың, ал «мен 1 сағат жаттығу жасадым» десең, бөлімге сақтап қоямын!'],
-    nl: ['Ik ben Lumi, jouw vriendelijke zwevende maatje! Klets lekker met me, of zeg bijvoorbeeld "ik heb 1 uur gesport" en ik zet het netjes in je secties!'],
-    es: ['¡Soy Lumi, tu amigable compañero flotante! Habla conmigo cuando quieras, o dime "hice ejercicio 1 hora" y lo guardaré ordenadito.'],
-    de: ['Ich bin Lumi, dein freundlicher kleiner Geist! Plaudere einfach mit mir oder sag "ich habe 1 Stunde trainiert" und ich sortiere es für dich ein.'],
-    fr: ['Je suis Lumi, ton petit compagnon flottant ! Discute avec moi quand tu veux, ou dis « j’ai fait 1 heure de sport » et je le rangerai pour toi.']
+    kk: ['Мен Лазлумын — сенің мейірімді көмекшің! Кез келген тілде сөйлесе аласың, ал «мен 1 сағат жаттығу жасадым» десең, бөлімге сақтап қоямын!'],
+    nl: ['Ik ben Lazlu, jouw vriendelijke zwevende maatje! Klets lekker met me, of zeg bijvoorbeeld "ik heb 1 uur gesport" en ik zet het netjes in je secties!'],
+    es: ['¡Soy Lazlu, tu amigable compañero flotante! Habla conmigo cuando quieras, o dime "hice ejercicio 1 hora" y lo guardaré ordenadito.'],
+    de: ['Ich bin Lazlu, dein freundlicher kleiner Geist! Plaudere einfach mit mir oder sag "ich habe 1 Stunde trainiert" und ich sortiere es für dich ein.'],
+    fr: ['Je suis Lazlu, ton petit compagnon flottant ! Discute avec moi quand tu veux, ou dis « j’ai fait 1 heure de sport » et je le rangerai pour toi.']
   },
   cheer_up: {
     en: [
-      "You are doing so much better than you think, friend! Even tiny steps count, and Lumi is cheering for you!",
-      "Remember how far you've already come! Lumi thinks you're wonderful — one cozy step at a time."
+      "You are doing so much better than you think, friend! Even tiny steps count, and Lazlu is cheering for you!",
+      "Remember how far you've already come! Lazlu thinks you're wonderful — one cozy step at a time."
     ],
     ru: [
-      'У тебя всё получается гораздо лучше, чем тебе кажется! Даже маленькие шаги важны, и Луми болеет за тебя!'
+      'У тебя всё получается гораздо лучше, чем тебе кажется! Даже маленькие шаги важны, и Лазлу болеет за тебя!'
     ],
-    kk: ['Сен өзің ойлағаннан әлдеқайда жақсы келе жатырсың! Луми саған сенеді!'],
-    nl: ['Je doet het veel beter dan je denkt! Zelfs kleine stapjes tellen, en Lumi moedigt je aan!'],
-    es: ['¡Lo estás haciendo mucho mejor de lo que crees! Cada pasito cuenta y Lumi te anima mucho.'],
-    de: ['Du machst das viel besser, als du denkst! Jeder kleine Schritt zählt und Lumi feuert dich an!'],
-    fr: ['Tu t’en sors bien mieux que tu ne le penses ! Chaque petit pas compte et Lumi t’encourage !']
+    kk: ['Сен өзің ойлағаннан әлдеқайда жақсы келе жатырсың! Лазлу саған сенеді!'],
+    nl: ['Je doet het veel beter dan je denkt! Zelfs kleine stapjes tellen, en Lazlu moedigt je aan!'],
+    es: ['¡Lo estás haciendo mucho mejor de lo que crees! Cada pasito cuenta y Lazlu te anima mucho.'],
+    de: ['Du machst das viel besser, als du denkst! Jeder kleine Schritt zählt und Lazlu feuert dich an!'],
+    fr: ['Tu t’en sors bien mieux que tu ne le penses ! Chaque petit pas compte et Lazlu t’encourage !']
   },
   thanks: {
     en: [
-      "Aww, you're so welcome! Lumi loves helping you.",
-      "Anytime, friend! You're making Lumi smile so big!"
+      "Aww, you're so welcome! Lazlu loves helping you.",
+      "Anytime, friend! You're making Lazlu smile so big!"
     ],
     ru: [
-      'Пожалуйста! Луми всегда рада помочь тебе!',
-      'Не за что, друг! Ты заставляешь Луми улыбаться!'
+      'Пожалуйста! Лазлу всегда рада помочь тебе!',
+      'Не за что, друг! Ты заставляешь Лазлу улыбаться!'
     ],
-    kk: ['Оқасы жоқ, досым! Луми саған көмектескенді жақсы көреді!'],
-    nl: ['Graag gedaan! Lumi helpt je supergraag!'],
-    es: ['¡De nada, amigo! ¡A Lumi le encanta ayudarte!'],
-    de: ['Sehr gerne! Lumi hilft dir immer mit Freude!'],
-    fr: ['Avec plaisir ! Lumi adore t’aider !']
+    kk: ['Оқасы жоқ, досым! Лазлу саған көмектескенді жақсы көреді!'],
+    nl: ['Graag gedaan! Lazlu helpt je supergraag!'],
+    es: ['¡De nada, amigo! ¡A Lazlu le encanta ayudarte!'],
+    de: ['Sehr gerne! Lazlu hilft dir immer mit Freude!'],
+    fr: ['Avec plaisir ! Lazlu adore t’aider !']
   },
   greeting: {
     en: [
-      "Hey there! Lumi is so happy to see you — how's your day going?",
-      "Hi friend! Lumi is glowing and ready whenever you want to chat or log your day."
+      "Hey there! Lazlu is so happy to see you — how's your day going?",
+      "Hi friend! Lazlu is glowing and ready whenever you want to chat or log your day."
     ],
     ru: [
-      'Привет, друг! Луми так рада тебя видеть! Как твой день?',
-      'Приветик! Луми тут и готова поболтать или записать твои дела.'
+      'Привет, друг! Лазлу так рада тебя видеть! Как твой день?',
+      'Приветик! Лазлу тут и готова поболтать или записать твои дела.'
     ],
-    kk: ['Сәлем, досым! Луми сені көргеніне өте қуанышты! Күнің қалай өтіп жатыр?'],
-    nl: ['Hoi! Lumi is zo blij je te zien — hoe is je dag?'],
-    es: ['¡Hola! ¡Lumi está feliz de verte! ¿Cómo va tu día?'],
-    de: ['Hallo! Lumi freut sich so, dich zu sehen — wie läuft dein Tag?'],
-    fr: ['Coucou ! Lumi est ravie de te voir — comment se passe ta journée ?']
+    kk: ['Сәлем, досым! Лазлу сені көргеніне өте қуанышты! Күнің қалай өтіп жатыр?'],
+    nl: ['Hoi! Lazlu is zo blij je te zien — hoe is je dag?'],
+    es: ['¡Hola! ¡Lazlu está feliz de verte! ¿Cómo va tu día?'],
+    de: ['Hallo! Lazlu freut sich so, dich zu sehen — wie läuft dein Tag?'],
+    fr: ['Coucou ! Lazlu est ravie de te voir — comment se passe ta journée ?']
   },
   goodnight: {
-    en: ["Sweet dreams, friend! Lumi will keep your day tucked safe and sound."],
-    ru: ['Спокойной ночи, друг! Луми бережно сохранит всё за сегодня.'],
+    en: ["Sweet dreams, friend! Lazlu will keep your day tucked safe and sound."],
+    ru: ['Спокойной ночи, друг! Лазлу бережно сохранит всё за сегодня.'],
     kk: ['Қайырлы түн, досым! Тәтті түс көр!'],
-    nl: ['Welterusten! Lumi bewaart alles veilig voor morgen.'],
-    es: ['¡Dulces sueños! Lumi cuidará todo tu día.'],
-    de: ['Gute Nacht! Lumi passt gut auf deinen Tag auf.'],
-    fr: ['Bonne nuit ! Lumi garde ta journée bien au chaud.']
+    nl: ['Welterusten! Lazlu bewaart alles veilig voor morgen.'],
+    es: ['¡Dulces sueños! Lazlu cuidará todo tu día.'],
+    de: ['Gute Nacht! Lazlu passt gut auf deinen Tag auf.'],
+    fr: ['Bonne nuit ! Lazlu garde ta journée bien au chaud.']
   },
   casual_chat: {
     en: [
       "Aww, I love chatting with you! Tell me more — or say 'I did ...' anytime you want me to log something.",
-      "Lumi is right here listening! That sounds interesting — what else is on your mind?",
+      "Lazlu is right here listening! That sounds interesting — what else is on your mind?",
       "Hehe, I hear you, friend! If you ever want me to save a task, just say 'I did ...' and I'll tuck it right in."
     ],
     ru: [
       'Мне так нравится с тобой болтать! Расскажи ещё — или скажи «я сделал...», если хочешь что-то записать.',
-      'Луми внимательно слушает! Интересно — о чём ещё думаешь?'
+      'Лазлу внимательно слушает! Интересно — о чём ещё думаешь?'
     ],
     kk: ['Сенімен сөйлескен өте қызық! Тағы не бар? Бірдеңе жазғың келсе «мен ... жасадым» десең жеткілікті.'],
     nl: ['Ik vind het zo gezellig om met je te kletsen! Wil je iets loggen, zeg dan gewoon "ik heb ... gedaan".'],
@@ -1729,20 +1729,20 @@ const REPLIES = {
 };
 
 function pickReply(bucket, lang, seed = 0) {
-  const byLang = REPLIES[bucket]?.[lang] || REPLIES[bucket]?.en || ['Lumi is right here!'];
+  const byLang = REPLIES[bucket]?.[lang] || REPLIES[bucket]?.en || ['Lazlu is right here!'];
   return byLang[Math.abs(seed) % byLang.length];
 }
 
 function buildDailySummaryReply(lang, areas, existingTodayEntries) {
   const areaMap = new Map(areas.map(a => [a.id, a.name]));
   if (!existingTodayEntries.length) {
-    if (lang === 'ru') return 'Пока за сегодня ничего не записано — расскажи Луми, чем ты занимался!';
-    if (lang === 'kk') return 'Бүгінге әлі ештеңе жазылмаған — Лумиге не істегеніңді айтып бер!';
-    if (lang === 'nl') return 'Je hebt vandaag nog niets gelogd — vertel Lumi maar wat je hebt gedaan!';
-    if (lang === 'es') return 'Aún no has registrado nada hoy — ¡cuéntale a Lumi qué hiciste!';
-    if (lang === 'de') return 'Heute ist noch nichts eingetragen — erzähl Lumi einfach, was du gemacht hast!';
-    if (lang === 'fr') return "Tu n'as encore rien noté aujourd'hui — raconte à Lumi ce que tu as fait !";
-    return "You haven't logged anything yet today — tell Lumi 'I did ...' whenever you want to log something!";
+    if (lang === 'ru') return 'Пока за сегодня ничего не записано — расскажи Лазлу, чем ты занимался!';
+    if (lang === 'kk') return 'Бүгінге әлі ештеңе жазылмаған — Лазлуға не істегеніңді айтып бер!';
+    if (lang === 'nl') return 'Je hebt vandaag nog niets gelogd — vertel Lazlu maar wat je hebt gedaan!';
+    if (lang === 'es') return 'Aún no has registrado nada hoy — ¡cuéntale a Lazlu qué hiciste!';
+    if (lang === 'de') return 'Heute ist noch nichts eingetragen — erzähl Lazlu einfach, was du gemacht hast!';
+    if (lang === 'fr') return "Tu n'as encore rien noté aujourd'hui — raconte à Lazlu ce que tu as fait !";
+    return "You haven't logged anything yet today — tell Lazlu 'I did ...' whenever you want to log something!";
   }
 
   const totalMin = existingTodayEntries.reduce((s, e) => s + (Number(e.min) || 0), 0);
@@ -1752,12 +1752,12 @@ function buildDailySummaryReply(lang, areas, existingTodayEntries) {
   }).join(', ');
 
   if (lang === 'ru') {
-    return `Сегодня ты уже записал ${existingTodayEntries.length}: ${items}${totalMin ? ` — всего ${formatMinShort(totalMin)}` : ''}. Луми гордится тобой!`;
+    return `Сегодня ты уже записал ${existingTodayEntries.length}: ${items}${totalMin ? ` — всего ${formatMinShort(totalMin)}` : ''}. Лазлу гордится тобой!`;
   }
   if (lang === 'nl') {
-    return `Vandaag heb je al gelogd: ${items}${totalMin ? ` (${formatMinShort(totalMin)} totaal)` : ''}. Lumi is trots op je!`;
+    return `Vandaag heb je al gelogd: ${items}${totalMin ? ` (${formatMinShort(totalMin)} totaal)` : ''}. Lazlu is trots op je!`;
   }
-  return `So far today you logged ${items}${totalMin ? ` — ${formatMinShort(totalMin)} total` : ''}. Lumi is so proud of you!`;
+  return `So far today you logged ${items}${totalMin ? ` — ${formatMinShort(totalMin)} total` : ''}. Lazlu is so proud of you!`;
 }
 
 /**
@@ -1769,7 +1769,7 @@ function buildDailySummaryReply(lang, areas, existingTodayEntries) {
 const TOMORROW_CUE_RE = /(?:^|[^\p{L}])(?:tomorrow|tmrw|завтра|ертең|mañana|morgen|demain|domani)(?![\p{L}])/iu;
 const PAST_FORGOT_LOG_RE = /(?:^|[^\p{L}])(?:forgot\s+to\s+(?:log|add|record|track)|забыл[аи]?\s+(?:записать|добавить|отметить))(?![\p{L}])/iu;
 
-const REMINDER_POLITE_PREFIX = String.raw`(?:(?:hey\s+lumi|hi\s+lumi|lumi|oh|wait|please|can\s+you|could\s+you|would\s+you|also|and|then|plus|пожалуйста|слушай|луми|и|ещё|еще|а\s+ещё|а\s+еще)[,:\s]+)*`;
+const REMINDER_POLITE_PREFIX = String.raw`(?:(?:hey\s+lazlu|hi\s+lazlu|lazlu|hey\s+lumi|hi\s+lumi|lumi|oh|wait|please|can\s+you|could\s+you|would\s+you|also|and|then|plus|пожалуйста|слушай|лазлу|луми|и|ещё|еще|а\s+ещё|а\s+еще)[,:\s]+)*`;
 const REMINDER_TEMPORAL_PREFIX = String.raw`(?:(?:for\s+|на\s+|para\s+|für\s+|pour\s+|voor\s+|per\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight|завтра|сегодня|вечером|ертең|бүгін|mañana|hoy|morgen|heute|demain|aujourd['’]?hui|vandaag|domani|oggi)[,:\s]+)?`;
 
 const REMINDER_EXPLICIT_CORE = String.raw`(?:` +
@@ -1833,7 +1833,7 @@ const REMINDER_FUTURE_NEED_RE = new RegExp(
 
 // Matches a conjunction/comma boundary right before an embedded reminder clause in a mixed sentence
 const EMBEDDED_REMINDER_SPLIT_RE = new RegExp(
-  `(?:,\\s*(?:(?:and|also|then|plus|и|а)\\s+)?|\\s+(?:and\\s+(?:also\\s+)?|then\\s+|also\\s+|plus\\s+|и\\s+(?:ещё\\s+|еще\\s+)?|а\\s+(?:ещё\\s+|еще\\s+)?|потом\\s+))(?=(?:(?:please|can\\s+you|could\\s+you|would\\s+you|lumi|hey\\s+lumi)[,:\\s]+)*(?:${REMINDER_TEMPORAL_PREFIX}${REMINDER_EXPLICIT_CORE}|${REMINDER_FUTURE_NEED_CORE})(?![\\p{L}]))`,
+  `(?:,\\s*(?:(?:and|also|then|plus|и|а)\\s+)?|\\s+(?:and\\s+(?:also\\s+)?|then\\s+|also\\s+|plus\\s+|и\\s+(?:ещё\\s+|еще\\s+)?|а\\s+(?:ещё\\s+|еще\\s+)?|потом\\s+))(?=(?:(?:please|can\\s+you|could\\s+you|would\\s+you|lazlu|hey\\s+lazlu|lumi|hey\\s+lumi)[,:\\s]+)*(?:${REMINDER_TEMPORAL_PREFIX}${REMINDER_EXPLICIT_CORE}|${REMINDER_FUTURE_NEED_CORE})(?![\\p{L}]))`,
   'giu'
 );
 
@@ -1880,8 +1880,8 @@ function splitReminderSegments(text) {
 
 function cleanReminderText(rawClause) {
   let s = String(rawClause || '').trim();
-  // Strip polite / addressing lead-ins (may repeat, e.g., "Hey Lumi, please can you...")
-  const politeLead = /^(?:hey\s+lumi|hi\s+lumi|lumi|oh|wait|please|can\s+you|could\s+you|would\s+you|also|and|then|plus|пожалуйста|слушай|луми|и|ещё|еще|а\s+ещё|а\s+еще)[,:\s]+/iu;
+  // Strip polite / addressing lead-ins (may repeat, e.g., "Hey Lazlu, please can you...")
+  const politeLead = /^(?:hey\s+lazlu|hi\s+lazlu|lazlu|hey\s+lumi|hi\s+lumi|lumi|oh|wait|please|can\s+you|could\s+you|would\s+you|also|and|then|plus|пожалуйста|слушай|лазлу|луми|и|ещё|еще|а\s+ещё|а\s+еще)[,:\s]+/iu;
   for (let i = 0; i < 4; i++) {
     const next = s.replace(politeLead, '').trim();
     if (next === s) break;
@@ -2185,7 +2185,7 @@ export function buildCompanionAiPrompt(transcript, areas = [], existingTodayEntr
       }).join('\n')
     : '(None logged yet for this day.)';
 
-  return `You are Lumi, a calm, warm, loyal Casper-inspired friendly white spirit companion in an anti-guilt daily habit tracker.
+  return `You are Lazlu, a calm, warm, loyal Casper-inspired friendly white spirit companion in an anti-guilt daily habit tracker.
 You understand EVERY language and always reply naturally in the exact same language as the user.
 
 TODAY'S DATE: ${todayKey}
@@ -2200,7 +2200,7 @@ ${existingList}
 
 Return ONLY a single valid JSON object (no markdown fences, no extra text) with these exact keys:
 {
-  "reply": "Warm, concise, grounded 1-2 sentence reply from Lumi in the user's language (suitable to speak aloud). If logging to a past date like yesterday or setting a reminder, gently confirm.",
+  "reply": "Warm, concise, grounded 1-2 sentence reply from Lazlu in the user's language (suitable to speak aloud). If logging to a past date like yesterday or setting a reminder, gently confirm.",
   "mood": "blush" | "joy" | "comfort" | "chat" | "happy",
   "lang": "2-letter ISO language code of the user's message, e.g. en, ru, kk, nl, es, de, fr",
   "energy": "low" | "steady" | "high" | null,
@@ -2216,7 +2216,7 @@ ANTI-GUILT & TONE RULES:
 - On low-energy days ("exhausted", "tired", "stressed", "resting"), set "energy": "low", "mood": "comfort", and gently acknowledge rest and small wins.
 
 EMOTION RULES:
-- "blush": compliments, praise, affection ("my Lumi is cute", "Lumi Lumi!", "love you", sweet thanks).
+- "blush": compliments, praise, affection ("my Lazlu is cute", "Lazlu Lazlu!", "love you", sweet thanks).
 - "joy": excitement, laughter, happy news, playful requests.
 - "comfort": user feels tired, sad, stressed, sick, lonely, overwhelmed, or had a tough/resting day.
 - "chat": greetings, "how are you", general conversation, questions, daily summary.

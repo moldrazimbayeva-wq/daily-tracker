@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lumi-v16';
+const CACHE_NAME = 'lazlu-v17';
 const PRECACHE_ASSETS = [
   './',
   'index.html',

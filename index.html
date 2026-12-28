@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Lumi Tracker</title>
-  <meta name="description" content="Lumi is your calm, voice-first, anti-guilt daily habit tracker. Speak naturally and keep your days private on your device.">
+  <title>Lazlu Tracker</title>
+  <meta name="description" content="Lazlu is your calm, voice-first, anti-guilt daily habit tracker. Speak naturally and keep your days private on your device.">
   <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#10161c" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Lumi">
+  <meta name="apple-mobile-web-app-title" content="Lazlu">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -24,7 +24,7 @@
     <div id="home">
       <header class="topbar">
         <div class="topbar-brand">
-          <h1>Lumi Tracker</h1>
+          <h1>Lazlu Tracker</h1>
           <span class="rhythm-chip" id="rhythmChip" hidden></span>
         </div>
         <div class="topbar-actions">
@@ -37,7 +37,7 @@
               <path d="M18.5 4.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" fill="currentColor" stroke="none"/>
             </svg>
           </button>
-          <button class="icon-btn" id="soundBtn" type="button" aria-label="Toggle Lumi sounds" title="Toggle Lumi sounds">🔊</button>
+          <button class="icon-btn" id="soundBtn" type="button" aria-label="Toggle Lazlu sounds" title="Toggle Lazlu sounds">🔊</button>
           <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch colour theme" title="Switch theme">🌓</button>
           <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings and backup" title="Settings">⚙️</button>
         </div>
@@ -57,14 +57,14 @@
       </div>
 
       <div id="todayView">
-      <!-- Lumi: Soft Casper-Inspired Floating Voice Companion -->
-      <section class="assistant-card" id="assistantCard" data-state="idle" aria-label="Lumi voice companion">
+      <!-- Lazlu: Soft Casper-Inspired Floating Voice Companion -->
+      <section class="assistant-card" id="assistantCard" data-state="idle" aria-label="Lazlu voice companion">
         <div class="assistant-hero">
           <div class="speech-bubble" id="assistantBubble" role="status" aria-live="polite">
-            Lumi is here. Tell me a little about your day.
+            Lazlu is here. Tell me a little about your day.
           </div>
 
-          <button class="assistant-orb-btn" id="orbBtn" type="button" aria-label="Tap Lumi to speak" aria-pressed="false">
+          <button class="assistant-orb-btn" id="orbBtn" type="button" aria-label="Tap Lazlu to speak" aria-pressed="false">
             <span class="orb-ring ring-1" aria-hidden="true"></span>
             <span class="orb-ring ring-2" aria-hidden="true"></span>
             <span class="orb-ring ring-3" aria-hidden="true"></span>
@@ -276,7 +276,7 @@
           <div class="assistant-subhint" id="assistantHint"></div>
 
           <!-- Tappable live real-time spoken words stage (tap to fix any misheard word before sending!) -->
-          <div class="live-stage" id="liveStage" hidden role="button" tabindex="0" aria-live="polite" title="Tap to edit what Lumi heard">
+          <div class="live-stage" id="liveStage" hidden role="button" tabindex="0" aria-live="polite" title="Tap to edit what Lazlu heard">
             <div class="live-stage-text">
               <span id="liveCommitted"></span>
               <span id="liveText" class="live-interim"></span>
@@ -310,12 +310,12 @@
             <textarea
               id="say"
               class="transcript-input"
-              placeholder="Tell Lumi about your day… e.g. 45 minutes at the gym, read 20 pages, or yesterday I walked 5 km"
-              aria-label="Tell Lumi what you did"
+              placeholder="Tell Lazlu about your day… e.g. 45 minutes at the gym, read 20 pages, or yesterday I walked 5 km"
+              aria-label="Tell Lazlu what you did"
             ></textarea>
           </div>
           <div class="assistant-actions">
-            <button class="btn pri sm" id="sortedBtn" type="button">Send to Lumi ✨</button>
+            <button class="btn pri sm" id="sortedBtn" type="button">Send to Lazlu ✨</button>
             <button class="btn sm" id="resumeMicBtn" type="button" hidden>🎙️ Keep speaking</button>
             <button class="btn sm" id="clearBtn" type="button">Cancel</button>
           </div>
@@ -336,7 +336,7 @@
       <section class="suggested-card" id="suggestedAreasCard" hidden aria-labelledby="suggestedHeading">
         <div class="suggested-head">
           <div>
-            <h2 id="suggestedHeading">Lumi suggested focus areas for you</h2>
+            <h2 id="suggestedHeading">Lazlu suggested focus areas for you</h2>
             <div class="sub">Based on what you just shared — pick the ones you'd like to keep.</div>
           </div>
           <button class="icon-btn sm-icon" id="dismissSuggestedBtn" type="button" aria-label="Dismiss suggestions">✕</button>
@@ -348,7 +348,7 @@
         </div>
       </section>
 
-      <!-- Gentle "Remind me" Section (right under Lumi, above Focus Areas) -->
+      <!-- Gentle "Remind me" Section (right under Lazlu, above Focus Areas) -->
       <section class="remind-section" id="remindSection" aria-label="Remind me">
         <div class="remind-bar" id="remindBar">
           <button class="remind-toggle" id="remindToggleBtn" type="button" aria-expanded="false" aria-controls="remindBody">
@@ -380,7 +380,7 @@
 
         <div class="empty-hero" id="areasEmpty" hidden>
           <h3>Or start with a gentle preset</h3>
-          <p>Tap Lumi above and just talk — or pick a starter space below. Everything stays private on your device and can be edited anytime.</p>
+          <p>Tap Lazlu above and just talk — or pick a starter space below. Everything stays private on your device and can be edited anytime.</p>
           <div class="starter-packs-grid" id="starterPacksGrid"></div>
           <button class="btn sm" id="createFirstAreaBtn" type="button" style="margin-top: 12px;">✨ Start from scratch</button>
         </div>
@@ -411,7 +411,7 @@
       </section>
       </div> <!-- /#todayView -->
 
-      <!-- Secondary Insights / History View (30-Day Consistency Heatmap, Numeric Trends & Weekly Lumi Recap) -->
+      <!-- Secondary Insights / History View (30-Day Consistency Heatmap, Numeric Trends & Weekly Lazlu Recap) -->
       <section id="insightsView" hidden aria-label="Insights and 30-day history"></section>
     </div>
 
@@ -454,7 +454,7 @@
         </div>
         <div class="form-group">
           <label for="newAreaDesc">Keywords / hints <span class="sub">(optional)</span></label>
-          <input class="field" id="newAreaDesc" type="text" maxlength="160" placeholder="Words that help Lumi sort notes, e.g., gym, walk, yoga">
+          <input class="field" id="newAreaDesc" type="text" maxlength="160" placeholder="Words that help Lazlu sort notes, e.g., gym, walk, yoga">
         </div>
         <div class="form-group">
           <label class="form-row" style="gap: 8px;">

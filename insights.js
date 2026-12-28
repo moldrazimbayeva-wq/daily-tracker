@@ -283,14 +283,14 @@ export function renderInsightsView(container, state, {
     container.innerHTML = `<div class="insights-stack">
       <div class="recap-card">
         <h2>Insights &amp; 30-day rhythm</h2>
-        <p class="sub" style="margin: 8px 0 0;">Once you add a focus area (or speak a moment to Lumi on the Today tab), your calm 30-day consistency maps, numeric trends, and Weekly Lumi Recap will bloom right here.</p>
+        <p class="sub" style="margin: 8px 0 0;">Once you add a focus area (or speak a moment to Lazlu on the Today tab), your calm 30-day consistency maps, numeric trends, and Weekly Lazlu Recap will bloom right here.</p>
       </div>
     </div>`;
     return;
   }
 
   const recapContent = recapLoading
-    ? `<div class="recap-body"><span class="sub">Lumi is gently reading over your last 7 days…</span></div>`
+    ? `<div class="recap-body"><span class="sub">Lazlu is gently reading over your last 7 days…</span></div>`
     : (recapText
       ? `<div class="recap-body">${esc(recapText)}<div class="recap-meta">
           <span class="recap-tag">🌿 ${stats.activeDayCount}/7 active days</span>
@@ -360,9 +360,9 @@ export function renderInsightsView(container, state, {
   container.innerHTML = `<div class="insights-stack">
     <div class="recap-card">
       <div class="recap-head">
-        <h2>Weekly Lumi Recap</h2>
+        <h2>Weekly Lazlu Recap</h2>
         <button class="btn pri sm" id="weeklyRecapBtn" type="button"${recapLoading ? ' disabled' : ''}>
-          ${recapLoading ? 'Reflecting…' : (recapText ? 'Refresh recap ✨' : 'Weekly Lumi Recap ✨')}
+          ${recapLoading ? 'Reflecting…' : (recapText ? 'Refresh recap ✨' : 'Weekly Lazlu Recap ✨')}
         </button>
       </div>
       ${recapContent}

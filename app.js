@@ -201,17 +201,17 @@ let doneResetTimer = null;
 let greetingIndex = Math.floor(Math.random() * 4);
 
 const IDLE_GREETINGS_EMPTY = [
-  'Lumi is here. Tap me and tell me one thing you did today — no setup needed.',
-  'Hey friend. Just speak naturally and Lumi will gently organize your day.',
-  'Hi, I am Lumi. Tell me about your day, or pick a gentle starter space below.',
+  'Lazlu is here. Tap me and tell me one thing you did today — no setup needed.',
+  'Hey friend. Just speak naturally and Lazlu will gently organize your day.',
+  'Hi, I am Lazlu. Tell me about your day, or pick a gentle starter space below.',
   'Ready whenever you are — showing up counts, even in small moments.'
 ];
 
 const IDLE_GREETINGS_ACTIVE = [
-  'Lumi is here. How is your day feeling?',
-  'Tap Lumi to log a moment, backfill yesterday, or just say hi.',
+  'Lazlu is here. How is your day feeling?',
+  'Tap Lazlu to log a moment, backfill yesterday, or just say hi.',
   'What have you been up to? Showing up counts, big or small.',
-  'Lumi is right beside you — tell me a little about your day.'
+  'Lazlu is right beside you — tell me a little about your day.'
 ];
 
 function nextIdleGreeting() {
@@ -311,7 +311,7 @@ function setEnergyForDate(d, energy, { announce = false } = {}) {
 
   if (announce && energy === 'low') {
     playComfortSound();
-    setAssistantUI('comfort', 'Resting counts too. Take today at a gentle pace — Lumi is right here.');
+    setAssistantUI('comfort', 'Resting counts too. Take today at a gentle pace — Lazlu is right here.');
   } else if (announce && energy === 'steady') {
     playSoftPop();
     setAssistantUI('idle', 'A calm, steady pace goes a long way.');
@@ -368,7 +368,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
 
   card.dataset.state = nextState;
   orbBtn.setAttribute('aria-pressed', nextState === 'listening' ? 'true' : 'false');
-  orbBtn.setAttribute('aria-label', nextState === 'listening' ? 'Tap Lumi to finish speaking' : 'Tap Lumi to speak');
+  orbBtn.setAttribute('aria-label', nextState === 'listening' ? 'Tap Lazlu to finish speaking' : 'Tap Lazlu to speak');
 
   if (bubbleText != null) bubble.textContent = bubbleText;
 
@@ -379,13 +379,13 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
     tidyBar.hidden = true;
     sortedBtn.disabled = false;
   } else if (nextState === 'processing') {
-    hint.textContent = 'Lumi is zipping around and tucking everything in…';
+    hint.textContent = 'Lazlu is zipping around and tucking everything in…';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = false;
     sortedBtn.disabled = true;
   } else if (nextState === 'blush') {
-    hint.innerHTML = hintHtml || '<span>Lumi is glowing and blushing! Tap Lumi to chat or share your day.</span>';
+    hint.innerHTML = hintHtml || '<span>Lazlu is glowing and blushing! Tap Lazlu to chat or share your day.</span>';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -396,7 +396,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
       }
     }, 6200);
   } else if (nextState === 'joy') {
-    hint.innerHTML = hintHtml || '<span>Lumi is sparkling with joy! Tap Lumi anytime.</span>';
+    hint.innerHTML = hintHtml || '<span>Lazlu is sparkling with joy! Tap Lazlu anytime.</span>';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -407,7 +407,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
       }
     }, 6200);
   } else if (nextState === 'comfort') {
-    hint.innerHTML = hintHtml || '<span>Lumi is right here with you. Take it easy, friend.</span>';
+    hint.innerHTML = hintHtml || '<span>Lazlu is right here with you. Take it easy, friend.</span>';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -418,7 +418,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
       }
     }, 7000);
   } else if (nextState === 'chat') {
-    hint.innerHTML = hintHtml || '<span>Tap Lumi anytime to keep chatting or log an activity.</span>';
+    hint.innerHTML = hintHtml || '<span>Tap Lazlu anytime to keep chatting or log an activity.</span>';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -429,7 +429,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
       }
     }, 6500);
   } else if (nextState === 'done') {
-    hint.innerHTML = hintHtml || '<span>Tap Lumi anytime to add more or fix an entry.</span>';
+    hint.innerHTML = hintHtml || '<span>Tap Lazlu anytime to add more or fix an entry.</span>';
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -447,8 +447,8 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
     sortedBtn.disabled = false;
   } else {
     hint.innerHTML = hintHtml || (SpeechRec
-      ? '<span>Tap <strong>Lumi</strong> to chat or log your day — any language!</span>'
-      : '<span>Type to Lumi below to chat or log your day</span>');
+      ? '<span>Tap <strong>Lazlu</strong> to chat or log your day — any language!</span>'
+      : '<span>Type to Lazlu below to chat or log your day</span>');
     listenControls.hidden = true;
     liveStage.hidden = true;
     tidyBar.hidden = true;
@@ -530,13 +530,13 @@ function scheduleAutoSend(delay = PAUSE_MS) {
   autoSendTimer = setTimeout(tick, delay);
 }
 
-// Stop the mic and immediately finalize & send the transcript straight to Lumi (no countdown).
+// Stop the mic and immediately finalize & send the transcript straight to Lazlu (no countdown).
 function stopThenSend() {
   const heard = getCurrentSpokenText();
   if (!heard) {
     cancelListening({ quiet: true });
     playSoftPop();
-    setAssistantUI('idle', 'Whenever you are ready — tap Lumi to talk!');
+    setAssistantUI('idle', 'Whenever you are ready — tap Lazlu to talk!');
     return;
   }
   finishListeningAndApply(heard);
@@ -598,7 +598,7 @@ function cancelListening({ quiet = false } = {}) {
 
   if (!quiet) {
     playSoftPop();
-    setAssistantUI('idle', 'Canceled! Tap Lumi anytime you want to share.');
+    setAssistantUI('idle', 'Canceled! Tap Lazlu anytime you want to share.');
   }
 }
 
@@ -638,7 +638,7 @@ function finishListeningAndApply(overrideText = null) {
 
   if (!fullText) {
     playSoftPop();
-    setAssistantUI('idle', 'Whenever you are ready — tap Lumi to talk!');
+    setAssistantUI('idle', 'Whenever you are ready — tap Lazlu to talk!');
     return;
   }
 
@@ -749,16 +749,16 @@ function launchRecognitionSession() {
 
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         $('#typeDrawer').hidden = false;
-        setAssistantUI('error', 'Mic access is blocked. Allow mic permission or type to Lumi below!');
+        setAssistantUI('error', 'Mic access is blocked. Allow mic permission or type to Lazlu below!');
       } else if (code === 'network') {
         setAssistantUI('error', preserved
           ? 'Voice had a brief hiccup — your words are saved below! Tap Send or Keep speaking.'
-          : 'Voice had a network hiccup — tap Lumi to try again or type below.');
+          : 'Voice had a network hiccup — tap Lazlu to try again or type below.');
       } else {
         $('#typeDrawer').hidden = false;
         setAssistantUI('error', preserved
           ? 'Mic paused — your words are safely saved below!'
-          : 'Could not start the mic — you can type to Lumi below instead!');
+          : 'Could not start the mic — you can type to Lazlu below instead!');
       }
     };
 
@@ -787,7 +787,7 @@ function launchRecognitionSession() {
         if (capturedSoFar) {
           pauseListeningToEdit();
         } else {
-          setAssistantUI('idle', "Still here whenever you're ready — tap Lumi to talk!");
+          setAssistantUI('idle', "Still here whenever you're ready — tap Lazlu to talk!");
         }
       }
     };
@@ -797,7 +797,7 @@ function launchRecognitionSession() {
     isListening = false;
     userWantsListening = false;
     $('#typeDrawer').hidden = false;
-    setAssistantUI('error', 'Microphone could not start — you can type to Lumi below instead!');
+    setAssistantUI('error', 'Microphone could not start — you can type to Lazlu below instead!');
   }
 }
 
@@ -805,7 +805,7 @@ function startListening(initialBase = '') {
   if (assistantState === 'processing') return;
   silenceLumi();
 
-  // Tap-out: tapping Lumi while listening finishes & sends what was said!
+  // Tap-out: tapping Lazlu while listening finishes & sends what was said!
   if (userWantsListening || isListening) {
     finishListeningAndApply();
     return;
@@ -814,7 +814,7 @@ function startListening(initialBase = '') {
   if (!SpeechRec) {
     playSoftPop();
     $('#typeDrawer').hidden = false;
-    setAssistantUI('error', "Voice isn't supported in this browser — type to Lumi below instead!");
+    setAssistantUI('error', "Voice isn't supported in this browser — type to Lazlu below instead!");
     $('#say').focus();
     return;
   }
@@ -937,7 +937,7 @@ async function handleSort() {
 
   if (!cleanedText) {
     playSoftPop();
-    setAssistantUI('idle', 'Tell Lumi a little about your day — or just say hi.');
+    setAssistantUI('idle', 'Tell Lazlu a little about your day — or just say hi.');
     return;
   }
 
@@ -992,7 +992,7 @@ async function handleSort() {
         : 'Trial AI';
     aiFallbackWarning = err?.quotaExceeded
       ? 'Free Trial AI limit reached — add a free Gemini key in Settings or keep using Smart local mode.'
-      : `${label} unavailable (${err.message || 'check Settings'}) — Lumi handled it locally instead.`;
+      : `${label} unavailable (${err.message || 'check Settings'}) — Lazlu handled it locally instead.`;
     updateModeTag();
   }
 
@@ -1048,7 +1048,7 @@ async function handleSort() {
 
   if (!ops.length && !remindersToAdd.length) {
     showCompanionReply(
-      localIntent?.reply || "Lumi is right here listening. Tell me anything you did whenever you're ready.",
+      localIntent?.reply || "Lazlu is right here listening. Tell me anything you did whenever you're ready.",
       { mood: localIntent?.mood || 'chat', lang: detectedLang, energy: resolvedEnergy, aiFallbackWarning }
     );
     return;
@@ -1242,7 +1242,7 @@ function applyOperations(ops, {
   }
 
   const summaryText = summaryParts.length
-    ? `Saved! Lumi ${summaryParts.join('; ')}.`
+    ? `Saved! Lazlu ${summaryParts.join('; ')}.`
     : 'Saved gently.';
 
   const formatReminderConfirm = () => {
@@ -2123,7 +2123,7 @@ function acceptSuggestedAreas() {
   saveState();
   playSortedChime();
   render();
-  setAssistantUI('done', 'Your space is all set up! Tap Lumi anytime to log more.');
+  setAssistantUI('done', 'Your space is all set up! Tap Lazlu anytime to log more.');
   showBanner(
     `Added ${created.length} focus ${created.length === 1 ? 'area' : 'areas'}${moved ? ` and tucked ${moved} ${moved === 1 ? 'note' : 'notes'} in` : ''}.`,
     { allowUndo: true }
@@ -2914,7 +2914,7 @@ function syncSoundBtn() {
   if (!btn) return;
   btn.textContent = on ? '🔊' : '🔇';
   btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  btn.title = on ? 'Lumi sounds: on' : 'Lumi sounds: muted';
+  btn.title = on ? 'Lazlu sounds: on' : 'Lazlu sounds: muted';
 }
 
 $('#soundBtn').addEventListener('click', () => {
@@ -2947,7 +2947,7 @@ $('#saveGeminiKeyBtn').addEventListener('click', () => {
       localStorage.setItem(AI_PROVIDER_STORAGE, 'auto');
       $('#aiProviderSelect').value = 'auto';
     }
-    $('#settingsMsg').textContent = 'Gemini API key saved locally in this browser! Lumi AI is ready.';
+    $('#settingsMsg').textContent = 'Gemini API key saved locally in this browser! Lazlu AI is ready.';
     updateModeTag();
     updateSettingsAiStatus();
   } catch (_) {
@@ -3021,7 +3021,7 @@ $('#exportBtn').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = `lumi-backup-${today()}.json`;
+  link.download = `lazlu-backup-${today()}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   try { localStorage.setItem(BACKUP_TS_STORAGE, new Date().toISOString()); } catch (_) {}
@@ -3051,7 +3051,7 @@ $('#importInput').addEventListener('change', async (e) => {
     render();
     $('#settingsMsg').textContent = 'Backup restored safely.';
   } catch (_) {
-    $('#settingsMsg').textContent = 'That file does not look like a valid Lumi backup.';
+    $('#settingsMsg').textContent = 'That file does not look like a valid Lazlu backup.';
   }
   e.target.value = '';
 });

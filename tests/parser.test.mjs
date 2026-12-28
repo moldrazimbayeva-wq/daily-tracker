@@ -22,10 +22,12 @@ import {
   askLumiWithGemini
 } from '../parser.js';
 import {
+  STORAGE_KEYS as AI_STORAGE_KEYS,
   resolveActiveProvider,
   getProviderDisplayInfo,
   askLumiUnified
 } from '../ai-client.js';
+import { STORAGE_KEY } from '../state-schema.js';
 
 const USER_AREAS = [
   { id: 'area_fit', name: 'Fitness', description: 'workout, gym, run, walk, yoga', tracksWeight: true },
@@ -828,6 +830,40 @@ test('AI mode handles single reminders, mixed habit+reminders, flexible formats,
   assert.match(prompt, /Note for tomorrow/i);
   assert.match(prompt, /MIXED SENTENCES/i);
 });
+
+test('Lazlu branding appears across companion replies and AI prompts while preserving all localStorage keys', () => {
+  const call = detectCompanionIntent('Lazlu Lazlu!', USER_AREAS, []);
+  assert.equal(call.mood, 'blush');
+  assert.equal(call.isCompanionOnly, true);
+  assert.match(call.reply, /Lazlu/);
+  assert.doesNotMatch(call.reply, /Lumi/i);
+
+  const who = detectCompanionIntent('Who are you?', USER_AREAS, []);
+  assert.match(who.reply, /Lazlu/);
+  assert.doesNotMatch(who.reply, /Lumi/i);
+
+  const ruWho = detectCompanionIntent('Кто ты?', USER_AREAS, []);
+  assert.match(ruWho.reply, /Лазлу/);
+  assert.doesNotMatch(ruWho.reply, /Луми/i);
+
+  const rem = extractRemindersLocal('Hey Lazlu, remind me tomorrow to buy groceries', { todayDate: '2026-12-28' });
+  assert.equal(rem.reminders.length, 1);
+  assert.equal(rem.reminders[0].text, 'Buy groceries');
+  assert.equal(rem.reminders[0].date, '2026-12-29');
+
+  const prompt = buildCompanionAiPrompt('Hello Lazlu', USER_AREAS, [], { todayDate: '2026-12-28' });
+  assert.match(prompt, /You are Lazlu/);
+  assert.doesNotMatch(prompt, /Lumi/);
+
+  // Existing localStorage keys remain 100% untouched for zero data loss
+  assert.equal(STORAGE_KEY, 'daily-tracker-v3');
+  assert.equal(AI_STORAGE_KEYS.geminiKey, 'lumi-gemini-key');
+  assert.equal(AI_STORAGE_KEYS.anthropicKey, 'tracker-key');
+  assert.equal(AI_STORAGE_KEYS.provider, 'lumi-ai-provider');
+  assert.equal(AI_STORAGE_KEYS.proxyEndpoint, 'lumi-proxy-endpoint');
+  assert.equal(AI_STORAGE_KEYS.trialUsed, 'lumi-trial-used');
+});
+
 
 
 

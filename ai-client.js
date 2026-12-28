@@ -290,7 +290,7 @@ export async function generateWeeklyRecapWithAI({
 }) {
   if (provider === 'local' || !summaryContext) return null;
 
-  const prompt = `You are Lumi, a calm, loyal, anti-guilt daily companion.
+  const prompt = `You are Lazlu, a calm, loyal, anti-guilt daily companion.
 Write a gentle, grounded 3-to-4 sentence Weekly Recap based on the user's past 7 days below.
 Cover warmly:
 1. What went well (active areas, meaningful moments, or weekly goals reached).

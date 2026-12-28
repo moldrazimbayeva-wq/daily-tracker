@@ -1,7 +1,7 @@
 {
-  "name": "Lumi Tracker",
-  "short_name": "Lumi",
-  "description": "A calm, voice-first, anti-guilt daily habit tracker with your gentle Casper-inspired companion Lumi.",
+  "name": "Lazlu Tracker",
+  "short_name": "Lazlu",
+  "description": "A calm, voice-first, anti-guilt daily habit tracker with your gentle Casper-inspired companion Lazlu.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
