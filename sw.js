@@ -1,12 +1,18 @@
-const CACHE_NAME = 'lumi-v12';
+const CACHE_NAME = 'lumi-v13';
 const PRECACHE_ASSETS = [
   './',
   'index.html',
   'styles.css',
   'app.js',
   'parser.js',
+  'ai-client.js',
+  'state-schema.js',
+  'insights.js',
+  'mascot.js',
   'sounds.js',
+  'manifest.json',
   'manifest.webmanifest',
+  'icon.svg',
   'icon-192.png',
   'icon-512.png'
 ];

@@ -36,8 +36,14 @@ import {
   getTrialRemaining,
   resolveActiveProvider,
   getProviderDisplayInfo,
-  askLumiUnified
+  askLumiUnified,
+  generateWeeklyRecapWithAI
 } from './ai-client.js';
+import {
+  buildWeeklyRecapStats,
+  composeLocalWeeklyRecap,
+  renderInsightsView
+} from './insights.js';
 import {
   isSoundEnabled,
   setSoundEnabled,
@@ -1686,8 +1692,56 @@ function renderDetail() {
   `;
 }
 
+let weeklyRecapText = null;
+let weeklyRecapSource = null;
+let weeklyRecapLoading = false;
+
+function renderInsights() {
+  renderInsightsView($('#insightsView'), state, {
+    todayKey: today(),
+    locale: userLocale(),
+    recapText: weeklyRecapText,
+    recapLoading: weeklyRecapLoading,
+    recapSource: weeklyRecapSource
+  });
+}
+
+async function handleWeeklyRecap() {
+  if (weeklyRecapLoading) return;
+  const stats = buildWeeklyRecapStats(state, today(), userLocale());
+  const activeProvider = getActiveAiProvider();
+
+  weeklyRecapLoading = true;
+  playTidySound();
+  renderInsights();
+
+  let aiText = null;
+  if (activeProvider !== 'local') {
+    aiText = await generateWeeklyRecapWithAI({
+      summaryContext: stats.summaryContext,
+      provider: activeProvider,
+      geminiKey: getGeminiKey(),
+      anthropicKey: getApiKey(),
+      proxyEndpoint: getProxyEndpoint()
+    });
+    updateModeTag();
+  }
+
+  weeklyRecapLoading = false;
+  if (aiText) {
+    weeklyRecapText = aiText;
+    weeklyRecapSource = getProviderDisplayInfo(activeProvider, { trialRemaining: getTrialRemaining() }).badge;
+  } else {
+    weeklyRecapText = composeLocalWeeklyRecap(stats);
+    weeklyRecapSource = '⚡ Smart local recap';
+  }
+  playSortedChime();
+  renderInsights();
+}
+
 function render() {
   renderHome();
+  if (activeView === 'insights') renderInsights();
   if (openAreaId) renderDetail();
 }
 
@@ -1935,6 +1989,12 @@ document.querySelectorAll('.view-tab').forEach((tab) => {
     activeView = nextView;
     render();
   });
+});
+
+$('#insightsView').addEventListener('click', (e) => {
+  if (e.target.closest('#weeklyRecapBtn')) {
+    handleWeeklyRecap();
+  }
 });
 
 // Date navigation (< Yesterday | Today > + native date picker)

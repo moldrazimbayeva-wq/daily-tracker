@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  SCHEMA_VERSION,
+  STARTER_PACKS,
+  normalizeState,
+  areaMetricOnDate,
+  formatMetricShort
+} from '../state-schema.js';
+import {
+  computeArea30DayHeatmap,
+  computeAreaNumericSeries,
+  buildWeeklyRecapStats,
+  composeLocalWeeklyRecap
+} from '../insights.js';
+
+test('v3 localStorage data with tracksWeight and kg entries migrates safely to v4 generic numeric schema', () => {
+  const legacyV3 = {
+    schemaVersion: 3,
+    areas: [
+      { id: 'area_fit', icon: '🏃', name: 'Fitness', color: '#0f766e', description: 'gym, run', goalDays: 4, tracksWeight: true },
+      { id: 'area_read', icon: '📖', name: 'Reading', color: '#d97706', description: 'book', goalDays: 5, tracksWeight: false }
+    ],
+    entries: [
+      { id: 'ent_1', date: '2026-12-26', areaId: 'area_fit', text: 'Morning weigh-in', min: null, kg: 68.4, suggestedAreaName: null, updatedAt: null },
+      { id: 'ent_2', date: '2026-12-27', areaId: 'area_fit', text: 'Gym workout', min: 45, kg: null, suggestedAreaName: null, updatedAt: null },
+      { id: 'ent_3', date: '2026-12-28', areaId: 'area_read', text: 'Novel', min: 30, kg: null, suggestedAreaName: null, updatedAt: null }
+    ],
+    ticks: { '2026-12-25|area_read': true }
+  };
+
+  const migrated = normalizeState(legacyV3, '2026-12-28');
+  assert.equal(migrated.schemaVersion, SCHEMA_VERSION);
+  assert.equal(migrated.areas.length, 2);
+  assert.equal(migrated.entries.length, 3);
+  assert.deepEqual(migrated.ticks, { '2026-12-25|area_read': true });
+  assert.deepEqual(migrated.dailyMeta, {});
+
+  const fit = migrated.areas.find((a) => a.id === 'area_fit');
+  assert.deepEqual(fit.metric, { enabled: true, unit: 'kg', mode: 'latest', target: null });
+  assert.equal(fit.tracksWeight, true);
+
+  const read = migrated.areas.find((a) => a.id === 'area_read');
+  assert.equal(read.metric.enabled, false);
+
+  const weighIn = migrated.entries.find((e) => e.id === 'ent_1');
+  assert.equal(weighIn.kg, 68.4);
+  assert.equal(weighIn.metricValue, 68.4);
+  assert.equal(weighIn.metricUnit, 'kg');
+
+  // Round-trip JSON backup/restore preserves everything cleanly
+  const restored = normalizeState(JSON.parse(JSON.stringify(migrated)), '2026-12-28');
+  assert.deepEqual(restored, migrated);
+});
+
+test('generic numeric aggregation respects Daily total (sum) vs Latest value (latest)', () => {
+  const waterArea = { id: 'a_water', name: 'Water', metric: { enabled: true, unit: 'glasses', mode: 'sum', target: 8 } };
+  const weightArea = { id: 'a_weight', name: 'Weight', metric: { enabled: true, unit: 'kg', mode: 'latest', target: null } };
+
+  const entries = [
+    { id: 'e1', date: '2026-12-28', areaId: 'a_water', text: 'Morning water', metricValue: 3, metricUnit: 'glasses' },
+    { id: 'e2', date: '2026-12-28', areaId: 'a_water', text: 'Afternoon water', metricValue: 4, metricUnit: 'glasses' },
+    { id: 'e3', date: '2026-12-28', areaId: 'a_weight', text: 'Morning scale', metricValue: 68.6, metricUnit: 'kg', kg: 68.6 },
+    { id: 'e4', date: '2026-12-28', areaId: 'a_weight', text: 'Evening scale', metricValue: 68.4, metricUnit: 'kg', kg: 68.4 }
+  ];
+
+  assert.equal(areaMetricOnDate(waterArea, entries, '2026-12-28'), 7);
+  assert.equal(areaMetricOnDate(weightArea, entries, '2026-12-28'), 68.4);
+  assert.equal(formatMetricShort(90, 'min'), '1h 30m');
+  assert.equal(formatMetricShort(68.4, 'kg'), '68.4 kg');
+});
+
+test('starter packs contain clean, valid focus area presets', () => {
+  assert.ok(STARTER_PACKS.length >= 3);
+  for (const pack of STARTER_PACKS) {
+    assert.ok(pack.id && pack.title && pack.areas.length >= 3);
+    for (const a of pack.areas) {
+      assert.ok(a.name && a.icon && /^#[0-9a-f]{6}$/i.test(a.color));
+    }
+  }
+});
+
+test('30-day rolling consistency heatmap, numeric trends, and anti-guilt Weekly Lumi Recap work accurately', () => {
+  const state = normalizeState({
+    areas: [
+      { id: 'a_move', icon: '🏃', name: 'Movement', color: '#0f766e', goalDays: 3, metric: { enabled: true, unit: 'min', mode: 'sum', target: 30 } },
+      { id: 'a_read', icon: '📖', name: 'Reading', color: '#d97706', goalDays: 4, metric: { enabled: true, unit: 'pages', mode: 'sum', target: 20 } }
+    ],
+    entries: [
+      { id: 'e1', date: '2026-12-22', areaId: 'a_move', text: 'Walk', min: 30, metricValue: 30, metricUnit: 'min' },
+      { id: 'e2', date: '2026-12-24', areaId: 'a_move', text: 'Yoga', min: 45, metricValue: 45, metricUnit: 'min' },
+      { id: 'e3', date: '2026-12-27', areaId: 'a_move', text: 'Stretch', min: 15, metricValue: 15, metricUnit: 'min' },
+      { id: 'e4', date: '2026-12-28', areaId: 'a_read', text: 'Novel', min: 25, metricValue: 20, metricUnit: 'pages' }
+    ],
+    ticks: { '2026-12-26|a_read': true },
+    dailyMeta: {
+      '2026-12-27': { energy: 'low' },
+      '2026-12-28': { energy: 'steady' }
+    }
+  }, '2026-12-28');
+
+  const heatmap = computeArea30DayHeatmap(state.areas[0], state, '2026-12-28');
+  assert.equal(heatmap.cells.length, 30);
+  assert.equal(heatmap.activeDays, 3);
+  assert.equal(heatmap.consistencyPct, 10);
+
+  const series = computeAreaNumericSeries(state.areas[0], state, '2026-12-28');
+  assert.equal(series.points.length, 3);
+  assert.equal(series.latest, 15);
+  assert.equal(series.avg, 30);
+  assert.equal(series.delta, -15);
+
+  const stats = buildWeeklyRecapStats(state, '2026-12-28');
+  assert.equal(stats.activeDayCount, 5);
+  assert.equal(stats.goalsReached.length, 1);
+  assert.equal(stats.lowEnergyDays.length, 1);
+  assert.equal(stats.lowEnergyWithActivity.length, 1);
+
+  const recap = composeLocalWeeklyRecap(stats);
+  assert.ok(recap.length > 40);
+  assert.match(recap, /Movement/);
+  assert.match(recap, /low-energy/i);
+  // Anti-guilt audit: zero shame words
+  assert.doesNotMatch(recap, /\b(?:failed|missed|broken streak|overdue|lazy)\b/i);
+});
