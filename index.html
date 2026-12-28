@@ -348,6 +348,29 @@
         </div>
       </section>
 
+      <!-- Gentle "Remind me" Section (right under Lumi, above Focus Areas) -->
+      <section class="remind-section" id="remindSection" aria-label="Remind me">
+        <div class="remind-bar" id="remindBar">
+          <button class="remind-toggle" id="remindToggleBtn" type="button" aria-expanded="false" aria-controls="remindBody">
+            <span class="remind-bell" aria-hidden="true">🔔</span>
+            <span class="remind-summary" id="remindSummary">Remind me</span>
+            <span class="remind-count" id="remindCount" hidden></span>
+            <span class="remind-chevron" id="remindChevron" aria-hidden="true" hidden>▾</span>
+          </button>
+          <button class="remind-add-btn" id="addReminderBtn" type="button" aria-label="Add a gentle reminder" title="Add reminder">+</button>
+        </div>
+
+        <form class="remind-add-form" id="remindAddForm" hidden>
+          <input class="field remind-input" id="remindInput" type="text" maxlength="140" placeholder="Add a gentle reminder…" aria-label="Reminder text">
+          <button class="btn sm remind-day-btn" id="remindDayToggle" type="button" data-day="today" title="Switch between Today and Tomorrow">Today</button>
+          <button class="btn pri sm" type="submit">Add</button>
+        </form>
+
+        <div class="remind-body" id="remindBody" hidden>
+          <ul class="remind-list" id="remindList"></ul>
+        </div>
+      </section>
+
       <!-- Focus Areas Section (Zero-Friction Onboarding for new users) -->
       <section id="areasSection" aria-labelledby="areasHeading">
         <div class="sec-head">

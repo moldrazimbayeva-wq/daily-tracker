@@ -4,6 +4,7 @@ import {
   SCHEMA_VERSION,
   STARTER_PACKS,
   normalizeState,
+  getActiveRemindersForView,
   areaMetricOnDate,
   formatMetricShort
 } from '../state-schema.js';
@@ -123,3 +124,36 @@ test('30-day rolling consistency heatmap, numeric trends, and anti-guilt Weekly 
   // Anti-guilt audit: zero shame words
   assert.doesNotMatch(recap, /\b(?:failed|missed|broken streak|overdue|lazy)\b/i);
 });
+
+test('v5 reminders persist through backup/restore and roll yesterday items quietly into today without guilt', () => {
+  const payload = {
+    schemaVersion: 5,
+    areas: [],
+    entries: [],
+    ticks: {},
+    dailyMeta: {},
+    reminders: [
+      { id: 'rem_y', text: 'Call dentist', date: '2026-12-27', status: 'open', createdAt: '2026-12-27T09:00:00Z' },
+      { id: 'rem_t', text: 'Buy oat milk', date: '2026-12-28', status: 'open', createdAt: '2026-12-28T08:00:00Z' },
+      { id: 'rem_tm', text: 'Pack gym bag', date: '2026-12-29', status: 'open', createdAt: '2026-12-28T09:00:00Z' },
+      { id: 'rem_done', text: 'Already finished', date: '2026-12-28', status: 'done', createdAt: '2026-12-28T07:00:00Z' }
+    ]
+  };
+
+  const normalized = normalizeState(payload, '2026-12-28');
+  assert.equal(normalized.reminders.length, 4);
+
+  // Backup/restore JSON round-trip preserves reminders
+  const restored = normalizeState(JSON.parse(JSON.stringify(normalized)), '2026-12-28');
+  assert.deepEqual(restored.reminders, normalized.reminders);
+
+  const view = getActiveRemindersForView(restored.reminders, '2026-12-28');
+  assert.equal(view.allActive.length, 3);
+  assert.equal(view.todayItems.length, 2);
+  assert.equal(view.tomorrowItems.length, 1);
+  assert.equal(view.todayItems[0].text, 'Call dentist');
+  assert.equal(view.todayItems[0].rolloverLabel, 'From yesterday');
+  assert.equal(view.todayItems[1].rolloverLabel, null);
+  assert.equal(view.tomorrowItems[0].rolloverLabel, 'Tomorrow');
+});
+

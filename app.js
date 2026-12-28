@@ -1,6 +1,7 @@
 import {
   INBOX_ID,
   parseTranscriptLocal,
+  extractRemindersLocal,
   detectCompanionIntent,
   extractTaskPortion,
   detectLanguage,
@@ -25,6 +26,7 @@ import {
   normalizeMetric,
   emptyState,
   normalizeState,
+  getActiveRemindersForView,
   areaMetricOnDate,
   entryMetricValueForArea,
   formatMetricShort,
@@ -198,12 +200,17 @@ function cloneDailyMeta(meta) {
   return out;
 }
 
+function cloneReminders(reminders) {
+  return (reminders || []).map((r) => ({ ...r }));
+}
+
 function takeUndoSnapshot() {
   return {
     entries: cloneEntries(state.entries),
     areas: cloneAreas(state.areas),
     ticks: { ...state.ticks },
-    dailyMeta: cloneDailyMeta(state.dailyMeta)
+    dailyMeta: cloneDailyMeta(state.dailyMeta),
+    reminders: cloneReminders(state.reminders)
   };
 }
 
@@ -943,9 +950,10 @@ async function handleSort() {
   updateModeTag();
 
   const resolvedEnergy = aiResp?.energy || localEnergy || null;
+  const aiReminders = Array.isArray(aiResp?.reminders) ? aiResp.reminders : [];
 
-  // AI companion mode returned pure chat/affection/empathy with no tracker ops
-  if (aiResp && !aiResp.operations.length && aiResp.reply) {
+  // AI companion mode returned pure chat/affection/empathy with no tracker ops or reminders
+  if (aiResp && !aiResp.operations.length && !aiReminders.length && aiResp.reply) {
     showCompanionReply(aiResp.reply, {
       mood: aiResp.mood || (resolvedEnergy === 'low' ? 'comfort' : 'chat'),
       lang: aiResp.lang || detectedLang,
@@ -970,11 +978,17 @@ async function handleSort() {
   }
 
   const taskText = localIntent ? extractTaskPortion(cleanedText, state.areas, activeDayEntries) : cleanedText;
+  const localRem = aiResp
+    ? { reminders: [], remainingTranscript: taskText }
+    : extractRemindersLocal(taskText, { todayDate: t });
+  const remindersToAdd = aiResp ? aiReminders : localRem.reminders;
   const ops = aiResp
     ? aiResp.operations
-    : parseTranscriptLocal(taskText, state.areas, activeDayEntries, { activeDate: selectedDate, todayDate: t });
+    : (localRem.remainingTranscript
+        ? parseTranscriptLocal(localRem.remainingTranscript, state.areas, activeDayEntries, { activeDate: selectedDate, todayDate: t })
+        : []);
 
-  if (!ops.length) {
+  if (!ops.length && !remindersToAdd.length) {
     showCompanionReply(
       localIntent?.reply || "Lumi is right here listening. Tell me anything you did whenever you're ready.",
       { mood: localIntent?.mood || 'chat', lang: detectedLang, energy: resolvedEnergy, aiFallbackWarning }
@@ -983,13 +997,14 @@ async function handleSort() {
   }
 
   applyOperations(ops, {
-    sourceTranscript: cleanedText,
+    sourceTranscript: localRem.remainingTranscript || cleanedText,
     aiFallbackWarning,
     companionReply: aiResp?.reply || localIntent?.reply || null,
     companionMood: aiResp?.mood || localIntent?.mood || (resolvedEnergy === 'low' ? 'comfort' : 'happy'),
     replyLang: aiResp?.lang || detectedLang,
     inferredEnergy: resolvedEnergy,
-    aiSuggestedAreas: aiResp?.suggestedAreas || []
+    aiSuggestedAreas: aiResp?.suggestedAreas || [],
+    remindersToAdd
   });
 }
 
@@ -1000,7 +1015,8 @@ function applyOperations(ops, {
   companionMood = 'happy',
   replyLang = 'en',
   inferredEnergy = null,
-  aiSuggestedAreas = []
+  aiSuggestedAreas = [],
+  remindersToAdd = []
 } = {}) {
   const wasColdStart = state.areas.length === 0;
   undoSnapshot = takeUndoSnapshot();
@@ -1091,6 +1107,30 @@ function applyOperations(ops, {
     if (areaId === INBOX_ID) inboxCount++;
   }
 
+  // Save gentle reminders (Today or Tomorrow) without logging them as completed habits
+  if (!Array.isArray(state.reminders)) state.reminders = [];
+  const addedReminders = [];
+  const todayKeyNow = today();
+  const tomorrowKeyNow = shiftDateKey(todayKeyNow, 1);
+  for (const rem of remindersToAdd || []) {
+    const cleanText = String(rem?.text || '').trim().slice(0, 140);
+    if (!cleanText) continue;
+    const remDate = /^\d{4}-\d{2}-\d{2}$/.test(String(rem?.date || '')) ? String(rem.date) : todayKeyNow;
+    const dup = state.reminders.find(
+      (r) => r.status !== 'done' && r.date === remDate && r.text.toLowerCase() === cleanText.toLowerCase()
+    );
+    if (dup) continue;
+    const item = {
+      id: makeId('rem'),
+      text: cleanText,
+      date: remDate,
+      status: 'open',
+      createdAt: new Date().toISOString()
+    };
+    state.reminders.push(item);
+    addedReminders.push(item);
+  }
+
   // Apply inferred daily energy quietly to the primary logged date
   const primaryDate = [...routedDates][0] || selectedDate;
   if (inferredEnergy) {
@@ -1127,13 +1167,28 @@ function applyOperations(ops, {
   if (addedCount - inboxCount > 0) summaryParts.push(`tucked ${addedCount - inboxCount} ${addedCount - inboxCount === 1 ? 'note' : 'notes'} in${dateConfirmTxt}`);
   if (inboxCount) summaryParts.push(`saved ${inboxCount} ${inboxCount === 1 ? 'item' : 'items'}${dateConfirmTxt} to Other / Inbox`);
   if (deletedCount) summaryParts.push(`removed ${deletedCount}`);
+  if (addedReminders.length === 1) {
+    const r = addedReminders[0];
+    const when = r.date === tomorrowKeyNow ? 'tomorrow' : (r.date === todayKeyNow ? 'today' : formatFriendlyDateRef(r.date));
+    summaryParts.push(`added "${r.text}" to Remind me for ${when}`);
+  } else if (addedReminders.length > 1) {
+    summaryParts.push(`added ${addedReminders.length} items to Remind me`);
+  }
 
   const summaryText = summaryParts.length
     ? `Saved! Lumi ${summaryParts.join('; ')}.`
     : 'Saved gently.';
 
   let bubbleMessage = companionReply || summaryText;
-  if (!companionReply && wasColdStart && pendingSuggestedAreas.length) {
+  if (!companionReply && addedReminders.length && !addedCount && !updatedCount && !deletedCount) {
+    if (addedReminders.length === 1) {
+      const r = addedReminders[0];
+      const when = r.date === tomorrowKeyNow ? 'tomorrow' : 'today';
+      bubbleMessage = `Got it — I'll keep "${r.text}" in Remind me for ${when}.`;
+    } else {
+      bubbleMessage = `Got it — I saved ${addedReminders.length} gentle reminders for you.`;
+    }
+  } else if (!companionReply && wasColdStart && pendingSuggestedAreas.length) {
     bubbleMessage = `Logged${dateConfirmTxt}! I also suggested a few focus areas below if you'd like to keep them.`;
   } else if (!companionReply && otherDates.length === 1) {
     bubbleMessage = `Tucked into ${formatFriendlyDateRef(otherDates[0])} — showing up counts.`;
@@ -1164,6 +1219,7 @@ function handleUndo() {
   state.areas = cloneAreas(undoSnapshot.areas);
   state.ticks = { ...undoSnapshot.ticks };
   state.dailyMeta = cloneDailyMeta(undoSnapshot.dailyMeta);
+  state.reminders = cloneReminders(undoSnapshot.reminders);
   undoSnapshot = null;
   pendingSuggestedAreas = [];
   recentlyUpdatedIds = new Set();
@@ -1419,6 +1475,61 @@ function renderViewVisibility() {
   }
 }
 
+let remindersExpanded = false;
+
+function renderReminders() {
+  const section = $('#remindSection');
+  if (!section) return;
+  const t = today();
+  const { todayItems, tomorrowItems, allActive } = getActiveRemindersForView(state.reminders, t);
+  const hasAny = allActive.length > 0;
+
+  section.classList.toggle('is-empty', !hasAny);
+
+  const summary = $('#remindSummary');
+  const count = $('#remindCount');
+  const chevron = $('#remindChevron');
+  const toggleBtn = $('#remindToggleBtn');
+  const body = $('#remindBody');
+  const list = $('#remindList');
+
+  if (!hasAny) {
+    remindersExpanded = false;
+    summary.textContent = 'Remind me';
+    count.hidden = true;
+    chevron.hidden = true;
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    body.hidden = true;
+    list.innerHTML = '';
+    return;
+  }
+
+  const topItem = todayItems[0] || tomorrowItems[0];
+  summary.textContent = todayItems.length ? topItem.text : `Tomorrow · ${topItem.text}`;
+  count.textContent = String(allActive.length);
+  count.hidden = false;
+  chevron.hidden = false;
+  toggleBtn.setAttribute('aria-expanded', remindersExpanded ? 'true' : 'false');
+  body.hidden = !remindersExpanded;
+
+  list.innerHTML = allActive.map((r) => {
+    const tagHtml = r.rolloverLabel
+      ? `<span class="remind-item-tag">${esc(r.rolloverLabel)}</span>`
+      : '';
+    return `<li class="remind-item" data-rem-id="${esc(r.id)}">
+      <div class="remind-item-main">
+        <span class="remind-item-text">${esc(r.text)}</span>
+        ${tagHtml}
+      </div>
+      <div class="remind-item-actions">
+        <button class="remind-act done" type="button" data-rem-done="${esc(r.id)}" aria-label="Done: ${esc(r.text)}" title="Done">✓</button>
+        <button class="remind-act tomorrow" type="button" data-rem-tomorrow="${esc(r.id)}" aria-label="Move to tomorrow: ${esc(r.text)}" title="Tomorrow">→</button>
+        <button class="remind-act drop" type="button" data-rem-drop="${esc(r.id)}" aria-label="Let go: ${esc(r.text)}" title="Let go">✕</button>
+      </div>
+    </li>`;
+  }).join('');
+}
+
 function renderHome() {
   const loc = userLocale();
   const t = today();
@@ -1428,6 +1539,7 @@ function renderHome() {
   renderDateSwitcher();
   renderEnergyStrip();
   renderViewVisibility();
+  renderReminders();
 
   // Calm weekly rhythm indicator (no punishing daily streaks)
   const weeklyDays = computeWeeklyActiveDays();
@@ -1961,7 +2073,9 @@ function updateBackupInfo() {
   if (!el) return;
   let last = null;
   try { last = localStorage.getItem(BACKUP_TS_STORAGE); } catch (_) {}
-  el.textContent = `${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'}, ${state.entries.length} ${state.entries.length === 1 ? 'entry' : 'entries'} stored locally. ${last ? `Last backup: ${last.slice(0, 10)}.` : 'No backup downloaded yet.'}`;
+  const remCount = (state.reminders || []).filter((r) => r.status !== 'done').length;
+  const remPart = remCount ? `, ${remCount} ${remCount === 1 ? 'reminder' : 'reminders'}` : '';
+  el.textContent = `${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'}, ${state.entries.length} ${state.entries.length === 1 ? 'entry' : 'entries'}${remPart} stored locally. ${last ? `Last backup: ${last.slice(0, 10)}.` : 'No backup downloaded yet.'}`;
 }
 
 function updateSettingsAiStatus() {
@@ -2080,6 +2194,105 @@ $('#energyStrip').addEventListener('click', (e) => {
   const cur = getEnergyForDate(selectedDate);
   const next = cur === val ? null : val;
   setEnergyForDate(selectedDate, next, { announce: Boolean(next) });
+});
+
+// Gentle "Remind me" collapsible bar, manual add & 1-tap anti-guilt actions
+$('#remindToggleBtn').addEventListener('click', () => {
+  const { allActive } = getActiveRemindersForView(state.reminders, today());
+  if (!allActive.length) {
+    const form = $('#remindAddForm');
+    form.hidden = !form.hidden;
+    if (!form.hidden) $('#remindInput').focus();
+    return;
+  }
+  remindersExpanded = !remindersExpanded;
+  renderReminders();
+});
+
+$('#addReminderBtn').addEventListener('click', () => {
+  const form = $('#remindAddForm');
+  form.hidden = !form.hidden;
+  if (!form.hidden) {
+    $('#remindInput').focus();
+  }
+});
+
+$('#remindDayToggle').addEventListener('click', () => {
+  const btn = $('#remindDayToggle');
+  const next = btn.dataset.day === 'tomorrow' ? 'today' : 'tomorrow';
+  btn.dataset.day = next;
+  btn.textContent = next === 'tomorrow' ? 'Tomorrow' : 'Today';
+});
+
+$('#remindAddForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#remindInput');
+  const text = input.value.trim().slice(0, 140);
+  if (!text) return;
+  const dayChoice = $('#remindDayToggle').dataset.day === 'tomorrow' ? 'tomorrow' : 'today';
+  const targetDate = dayChoice === 'tomorrow' ? shiftDateKey(today(), 1) : today();
+
+  undoSnapshot = takeUndoSnapshot();
+  if (!Array.isArray(state.reminders)) state.reminders = [];
+  state.reminders.push({
+    id: makeId('rem'),
+    text,
+    date: targetDate,
+    status: 'open',
+    createdAt: new Date().toISOString()
+  });
+  input.value = '';
+  $('#remindAddForm').hidden = true;
+  $('#remindDayToggle').dataset.day = 'today';
+  $('#remindDayToggle').textContent = 'Today';
+  saveState();
+  playSoftPop();
+  renderReminders();
+  showBanner(`Added "${text}" to Remind me for ${dayChoice}.`, { allowUndo: true });
+});
+
+$('#remindList').addEventListener('click', (e) => {
+  const doneBtn = e.target.closest('[data-rem-done]');
+  if (doneBtn) {
+    const id = doneBtn.dataset.remDone;
+    const item = (state.reminders || []).find((r) => r.id === id);
+    if (!item) return;
+    undoSnapshot = takeUndoSnapshot();
+    item.status = 'done';
+    saveState();
+    playSortedChime();
+    renderReminders();
+    showBanner(`Checked off "${item.text}".`, { allowUndo: true });
+    return;
+  }
+
+  const tomorrowBtn = e.target.closest('[data-rem-tomorrow]');
+  if (tomorrowBtn) {
+    const id = tomorrowBtn.dataset.remTomorrow;
+    const item = (state.reminders || []).find((r) => r.id === id);
+    if (!item) return;
+    undoSnapshot = takeUndoSnapshot();
+    const tomorrowKey = shiftDateKey(today(), 1);
+    item.date = item.date >= tomorrowKey ? shiftDateKey(item.date, 1) : tomorrowKey;
+    saveState();
+    playSoftPop();
+    renderReminders();
+    showBanner(`Moved "${item.text}" to ${item.date === tomorrowKey ? 'tomorrow' : formatFriendlyDateRef(item.date)}.`, { allowUndo: true });
+    return;
+  }
+
+  const dropBtn = e.target.closest('[data-rem-drop]');
+  if (dropBtn) {
+    const id = dropBtn.dataset.remDrop;
+    const item = (state.reminders || []).find((r) => r.id === id);
+    if (!item) return;
+    undoSnapshot = takeUndoSnapshot();
+    state.reminders = state.reminders.filter((r) => r.id !== id);
+    saveState();
+    playSoftPop();
+    renderReminders();
+    showBanner(`Let go of "${item.text}".`, { allowUndo: true });
+  }
 });
 
 // Talk-first cold-start suggested focus areas

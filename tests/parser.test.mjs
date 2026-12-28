@@ -7,10 +7,12 @@ import {
   extractDuration,
   extractNumericMetric,
   extractTemporalDate,
+  extractRemindersLocal,
   inferEnergyLevel,
   suggestAreasFromTranscript,
   parseTranscriptLocal,
   buildAiPrompt,
+  buildCompanionAiPrompt,
   parseAiOperations,
   detectLanguage,
   detectCompanionIntent,
@@ -564,6 +566,59 @@ test('AI client cleanly resolves Trial Proxy, BYOK, and zero-error Local fallbac
   assert.equal(resp.operations[0].metricValue, 20);
   assert.equal(resp.operations[0].metricUnit, 'pages');
 });
+
+test('gentle reminder extraction captures Today/Tomorrow reminders without logging them as completed habits', () => {
+  const opts = { todayDate: '2026-12-28' };
+
+  const r1 = extractRemindersLocal('Remind me to call Mom', opts);
+  assert.equal(r1.reminders.length, 1);
+  assert.equal(r1.reminders[0].text, 'Call Mom');
+  assert.equal(r1.reminders[0].date, '2026-12-28');
+  assert.equal(r1.remainingTranscript, '');
+  assert.equal(hasTaskIntent('Remind me to call Mom', USER_AREAS), true);
+
+  const r2 = extractRemindersLocal('Tomorrow I need to pack my gym bag', opts);
+  assert.equal(r2.reminders.length, 1);
+  assert.equal(r2.reminders[0].text, 'Pack my gym bag');
+  assert.equal(r2.reminders[0].date, '2026-12-29');
+  assert.equal(r2.remainingTranscript, '');
+
+  const r3 = extractRemindersLocal("Don't forget to water the plants tomorrow", opts);
+  assert.equal(r3.reminders.length, 1);
+  assert.equal(r3.reminders[0].text, 'Water the plants');
+  assert.equal(r3.reminders[0].date, '2026-12-29');
+
+  // Mixed utterance: completed habit + gentle reminder split cleanly
+  const r4 = extractRemindersLocal('I did 30 min yoga, and remind me to stretch tomorrow', opts);
+  assert.equal(r4.reminders.length, 1);
+  assert.equal(r4.reminders[0].text, 'Stretch');
+  assert.equal(r4.reminders[0].date, '2026-12-29');
+  assert.match(r4.remainingTranscript, /30 min yoga/i);
+
+  // Backfilling "Yesterday I forgot to log my workout" stays a habit, NOT a reminder
+  const r5 = extractRemindersLocal('Yesterday I forgot to log my workout', opts);
+  assert.equal(r5.reminders.length, 0);
+  assert.match(r5.remainingTranscript, /workout/i);
+
+  // AI prompt & response parser support "reminders"
+  const prompt = buildCompanionAiPrompt('Remind me to stretch tomorrow', USER_AREAS, [], opts);
+  assert.match(prompt, /"reminders"/);
+  assert.match(prompt, /2026-12-29/);
+
+  const parsedAi = parseAiCompanionResponse(JSON.stringify({
+    reply: 'Saved for tomorrow!',
+    mood: 'happy',
+    lang: 'en',
+    energy: null,
+    reminders: [{ text: 'Stretch', date: '2026-12-29' }],
+    operations: []
+  }), USER_AREAS, [], opts);
+  assert.equal(parsedAi.operations.length, 0);
+  assert.equal(parsedAi.reminders.length, 1);
+  assert.equal(parsedAi.reminders[0].text, 'Stretch');
+  assert.equal(parsedAi.reminders[0].date, '2026-12-29');
+});
+
 
 
 

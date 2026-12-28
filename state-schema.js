@@ -3,9 +3,9 @@
  * generic numeric metric helpers, and 1-click Starter Packs.
  */
 
-import { INBOX_ID, formatDateKeyLocal, normalizeUnit } from './parser.js';
+import { INBOX_ID, formatDateKeyLocal, normalizeUnit, shiftDateKey } from './parser.js';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const STORAGE_KEY = 'daily-tracker-v3';
 export const LEGACY_KEYS = ['tracker-v1', 'daily-tracker-v2'];
 
@@ -56,7 +56,8 @@ export function emptyState() {
     areas: [],
     entries: [],
     ticks: {},
-    dailyMeta: {}
+    dailyMeta: {},
+    reminders: []
   };
 }
 
@@ -165,12 +166,64 @@ export function normalizeState(raw, fallbackDate = formatDateKeyLocal(new Date()
     }
   }
 
+  let reminders = [];
+  if (Array.isArray(raw.reminders)) {
+    reminders = raw.reminders
+      .map((r) => {
+        if (!r || typeof r !== 'object') return null;
+        const text = String(r.text || '').trim().slice(0, 140);
+        if (!text) return null;
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(r.date || '')) ? String(r.date) : fallbackDate;
+        const status = r.status === 'done' ? 'done' : 'open';
+        return {
+          id: String(r.id || makeId('rem')),
+          text,
+          date,
+          status,
+          createdAt: r.createdAt || new Date().toISOString()
+        };
+      })
+      .filter(Boolean);
+  }
+
   return {
     schemaVersion: SCHEMA_VERSION,
     areas,
     entries,
     ticks,
-    dailyMeta
+    dailyMeta,
+    reminders
+  };
+}
+
+/**
+ * Returns active (open) reminders organized gently for Today (including quiet
+ * rollover from yesterday/earlier with neutral labels) and Tomorrow.
+ */
+export function getActiveRemindersForView(reminders = [], todayKey = formatDateKeyLocal(new Date())) {
+  const yesterdayKey = shiftDateKey(todayKey, -1);
+  const tomorrowKey = shiftDateKey(todayKey, 1);
+
+  const open = (reminders || []).filter((r) => r && r.status !== 'done' && String(r.text || '').trim());
+  const todayItems = [];
+  const tomorrowItems = [];
+
+  for (const r of open) {
+    if (r.date <= todayKey) {
+      const rolloverLabel = r.date < todayKey
+        ? (r.date === yesterdayKey ? 'From yesterday' : 'From earlier')
+        : null;
+      todayItems.push({ ...r, bucket: 'today', rolloverLabel });
+    } else {
+      const futureLabel = r.date === tomorrowKey ? 'Tomorrow' : r.date;
+      tomorrowItems.push({ ...r, bucket: 'tomorrow', rolloverLabel: futureLabel });
+    }
+  }
+
+  return {
+    todayItems,
+    tomorrowItems,
+    allActive: [...todayItems, ...tomorrowItems]
   };
 }
 
