@@ -1,15 +1,43 @@
 import {
   INBOX_ID,
   parseTranscriptLocal,
-  askLumiWithAI,
-  askLumiWithGemini,
   detectCompanionIntent,
   extractTaskPortion,
   detectLanguage,
   speechLangFor,
   stripTriggerWord,
-  suggestAreaName
+  suggestAreaName,
+  suggestAreasFromTranscript,
+  inferEnergyLevel,
+  normalizeUnit,
+  shiftDateKey,
+  parseDateKeyLocal
 } from './parser.js';
+import {
+  SCHEMA_VERSION,
+  STORAGE_KEY,
+  LEGACY_KEYS,
+  PALETTE,
+  STARTER_PACKS,
+  safeColor,
+  safeIcon,
+  makeId,
+  normalizeMetric,
+  emptyState,
+  normalizeState,
+  areaMetricOnDate,
+  entryMetricValueForArea,
+  formatMetricShort,
+  formatNumberCompact
+} from './state-schema.js';
+import {
+  STORAGE_KEYS as AI_KEYS,
+  getProxyEndpoint,
+  getTrialRemaining,
+  resolveActiveProvider,
+  getProviderDisplayInfo,
+  askLumiUnified
+} from './ai-client.js';
 import {
   isSoundEnabled,
   setSoundEnabled,
@@ -26,36 +54,31 @@ import {
 } from './sounds.js';
 import { initLumiMascot } from './mascot.js';
 
-const STORAGE_KEY = 'daily-tracker-v3';
-const LEGACY_KEYS = ['tracker-v1', 'daily-tracker-v2'];
-const API_KEY_STORAGE = 'tracker-key';
-const GEMINI_KEY_STORAGE = 'lumi-gemini-key';
-const AI_PROVIDER_STORAGE = 'lumi-ai-provider';
+const API_KEY_STORAGE = AI_KEYS.anthropicKey;
+const GEMINI_KEY_STORAGE = AI_KEYS.geminiKey;
+const AI_PROVIDER_STORAGE = AI_KEYS.provider;
 const LANG_STORAGE = 'tracker-lang';
 const THEME_STORAGE = 'tracker-theme';
 const BACKUP_TS_STORAGE = 'tracker-lastbackup';
 
-const PALETTE = [
-  '#0f766e', '#2563eb', '#16a34a', '#d97706',
-  '#e11d48', '#0891b2', '#ea580c', '#db2777', '#4f46e5'
-];
-
 const EMOJI_CHOICES = [
-  '🏃', '💼', '📚', '🌿', '🎸', '✍️', '📖', '🧘',
-  '🎨', '🍳', '🏠', '💰', '🗣️', '💻', '🤝', '⭐'
+  '🏃', '💼', '📚', '🌿', '💧', '⚖️', '📖', '🧘',
+  '✍️', '🎸', '🍳', '🏠', '🎨', '🗣️', '💻', '⭐'
 ];
 
 const EMOJI_HINTS = [
-  [/fit|gym|work\s*out|run|walk|sport|yoga|health|weight|exercise/i, '🏃'],
+  [/fit|gym|work\s*out|run|walk|sport|yoga|exercise|move/i, '🏃'],
+  [/weight|weigh|scale|kg/i, '⚖️'],
+  [/water|hydrat|glass|drink/i, '💧'],
   [/work|job|office|career|business|client|code|coding|dev/i, '💼'],
   [/study|learn|school|uni|course|exam|homework|class/i, '📚'],
-  [/personal|life|family|friend|social|self/i, '🌿'],
+  [/personal|life|family|friend|social|self|rest/i, '🌿'],
   [/music|guitar|piano|sing|drum|violin/i, '🎸'],
-  [/read|book|novel/i, '📖'],
+  [/read|book|novel|page/i, '📖'],
   [/writ|journal|blog|content|brand/i, '✍️'],
-  [/meditat|mindful|breathe|rest|sleep/i, '🧘'],
+  [/meditat|mindful|breathe|sleep/i, '🧘'],
   [/art|draw|paint|sketch|design/i, '🎨'],
-  [/cook|food|meal|kitchen|diet/i, '🍳'],
+  [/cook|food|meal|kitchen|diet|protein|nourish/i, '🍳'],
   [/home|clean|chore|house|garden/i, '🏠'],
   [/money|budget|finance|save|invest/i, '💰'],
   [/lang|english|spanish|german|french|dutch|russian/i, '🗣️']
@@ -65,12 +88,6 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
-const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(String(c || '')) ? c : PALETTE[0]);
-const safeIcon = (i) => String(i || '✨').replace(/[<>&"']/g, '').trim().slice(0, 8) || '✨';
-const makeId = (prefix = 'id') =>
-  (typeof crypto !== 'undefined' && crypto.randomUUID)
-    ? `${prefix}_${crypto.randomUUID().slice(0, 12)}`
-    : `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
 const dateKey = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -103,110 +120,41 @@ function guessEmoji(name) {
   return '✨';
 }
 
-function guessTracksWeight(name, desc = '') {
-  return /\b(?:fit|fitness|weight|weigh|gym|diet|body)\b/i.test(`${name} ${desc}`);
-}
-
 /* ---------------- State & Persistence ---------------- */
-
-function emptyState() {
-  return { schemaVersion: 3, areas: [], entries: [], ticks: {} };
-}
-
-function normalizeState(raw) {
-  if (!raw || typeof raw !== 'object') return emptyState();
-
-  // Migrate legacy v1/v2 tuple-based format only if it actually contained user data
-  let areas = [];
-  if (Array.isArray(raw.areas)) {
-    areas = raw.areas.map((a, idx) => {
-      if (Array.isArray(a)) {
-        const id = String(a[0] || makeId('area'));
-        const name = String(a[2] || 'Area').slice(0, 40);
-        const desc = String(a[4] || '').slice(0, 160);
-        return {
-          id,
-          icon: safeIcon(a[1]),
-          name,
-          color: safeColor(a[3] || PALETTE[idx % PALETTE.length]),
-          description: desc,
-          goalDays: Math.max(0, Math.min(7, parseInt(a[6], 10) || 0)),
-          tracksWeight: id === 'fit' || guessTracksWeight(name, desc)
-        };
-      }
-      if (a && typeof a === 'object' && a.name) {
-        return {
-          id: String(a.id || makeId('area')),
-          icon: safeIcon(a.icon),
-          name: String(a.name).slice(0, 40),
-          color: safeColor(a.color || PALETTE[idx % PALETTE.length]),
-          description: String(a.description || '').slice(0, 160),
-          goalDays: Math.max(0, Math.min(7, parseInt(a.goalDays, 10) || 0)),
-          tracksWeight: Boolean(a.tracksWeight)
-        };
-      }
-      return null;
-    }).filter(Boolean);
-  }
-
-  let entries = [];
-  if (Array.isArray(raw.entries)) {
-    entries = raw.entries.map((e) => {
-      if (!e || typeof e !== 'object') return null;
-      const areaId = String(e.areaId || e.area || INBOX_ID);
-      const minVal = e.min != null && e.min !== '' ? Math.round(Number(e.min)) : null;
-      const kgVal = e.kg != null && e.kg !== '' ? Number(e.kg) : null;
-      return {
-        id: String(e.id || makeId('ent')),
-        date: String(e.date || today()),
-        areaId,
-        text: String(e.text || '').trim() || 'Activity',
-        min: Number.isFinite(minVal) && minVal > 0 ? minVal : null,
-        kg: Number.isFinite(kgVal) && kgVal > 0 ? kgVal : null,
-        suggestedAreaName: e.suggestedAreaName ? String(e.suggestedAreaName).slice(0, 32) : null,
-        updatedAt: e.updatedAt || null
-      };
-    }).filter(Boolean);
-  }
-
-  const ticks = (raw.ticks && typeof raw.ticks === 'object' && !Array.isArray(raw.ticks))
-    ? { ...raw.ticks }
-    : {};
-
-  return { schemaVersion: 3, areas, entries, ticks };
-}
 
 function loadState() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) return normalizeState(JSON.parse(saved));
+    if (saved) return normalizeState(JSON.parse(saved), today());
   } catch (_) {}
-  // Completely empty default state — everyone starts fresh and creates their own sections
   return emptyState();
 }
 
 let state = loadState();
+let selectedDate = today();
+let activeView = 'today'; // 'today' | 'insights'
 let openAreaId = null;
 let editingEntryId = null;
 let undoSnapshot = null;
+let pendingSuggestedAreas = []; // talk-first cold-start area suggestions
 let recentlyUpdatedIds = new Set();
 let recentlyLandedAreaIds = new Set();
-let assistantState = 'idle'; // idle | listening | processing | done | error
+let assistantState = 'idle';
 let doneResetTimer = null;
 let greetingIndex = Math.floor(Math.random() * 4);
 
 const IDLE_GREETINGS_EMPTY = [
-  'Lumi is here! How can I help you today?',
-  'Hey friend! Lumi is here — how was your day?',
-  "Hi, I'm Lumi! Tap me and tell me what you've been up to.",
-  'Lumi is ready whenever you are — how is your day going?'
+  'Lumi is here. Tap me and tell me one thing you did today — no setup needed.',
+  'Hey friend. Just speak naturally and Lumi will gently organize your day.',
+  'Hi, I am Lumi. Tell me about your day, or pick a gentle starter space below.',
+  'Ready whenever you are — showing up counts, even in small moments.'
 ];
 
 const IDLE_GREETINGS_ACTIVE = [
-  'Lumi is here! How was your day?',
-  'Hey there! How can Lumi help you today?',
-  'What have you been up to? Tap Lumi to share!',
-  'Lumi is right here — tell me about your day!'
+  'Lumi is here. How is your day feeling?',
+  'Tap Lumi to log a moment, backfill yesterday, or just say hi.',
+  'What have you been up to? Showing up counts, big or small.',
+  'Lumi is right beside you — tell me a little about your day.'
 ];
 
 function nextIdleGreeting() {
@@ -217,12 +165,12 @@ function nextIdleGreeting() {
 }
 
 function nextListenGreeting() {
-  return "Oh, I'm listening...";
+  return "I'm listening...";
 }
 
 function saveState() {
   try {
-    state.schemaVersion = 3;
+    state.schemaVersion = SCHEMA_VERSION;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (_) {}
   updateBackupInfo();
@@ -233,7 +181,24 @@ function cloneEntries(entries) {
 }
 
 function cloneAreas(areas) {
-  return areas.map((a) => ({ ...a }));
+  return areas.map((a) => ({ ...a, metric: a.metric ? { ...a.metric } : undefined }));
+}
+
+function cloneDailyMeta(meta) {
+  const out = {};
+  for (const [k, v] of Object.entries(meta || {})) {
+    out[k] = { ...v };
+  }
+  return out;
+}
+
+function takeUndoSnapshot() {
+  return {
+    entries: cloneEntries(state.entries),
+    areas: cloneAreas(state.areas),
+    ticks: { ...state.ticks },
+    dailyMeta: cloneDailyMeta(state.dailyMeta)
+  };
 }
 
 function getApiKey() {
@@ -247,26 +212,66 @@ function getGeminiKey() {
 function getAiProvider() {
   try {
     const val = localStorage.getItem(AI_PROVIDER_STORAGE) || 'auto';
-    return ['auto', 'gemini', 'anthropic', 'local'].includes(val) ? val : 'auto';
+    return ['auto', 'trial', 'gemini', 'anthropic', 'local'].includes(val) ? val : 'auto';
   } catch (_) {
     return 'auto';
   }
 }
 
 function getActiveAiProvider() {
-  const pref = getAiProvider();
-  const hasGemini = Boolean(getGeminiKey());
-  const hasClaude = Boolean(getApiKey());
-  if (pref === 'local') return 'local';
-  if (pref === 'gemini') return hasGemini ? 'gemini' : 'local';
-  if (pref === 'anthropic') return hasClaude ? 'anthropic' : 'local';
-  if (hasGemini) return 'gemini';
-  if (hasClaude) return 'anthropic';
-  return 'local';
+  return resolveActiveProvider({
+    pref: getAiProvider(),
+    geminiKey: getGeminiKey(),
+    anthropicKey: getApiKey(),
+    proxyEndpoint: getProxyEndpoint(),
+    trialRemaining: getTrialRemaining()
+  });
 }
 
 function getVoiceLang() {
   try { return localStorage.getItem(LANG_STORAGE) || navigator.language || 'en-US'; } catch (_) { return 'en-US'; }
+}
+
+function getEnergyForDate(d) {
+  return state.dailyMeta?.[d]?.energy || null;
+}
+
+function setEnergyForDate(d, energy, { announce = false } = {}) {
+  if (!state.dailyMeta || typeof state.dailyMeta !== 'object') state.dailyMeta = {};
+  if (!energy) {
+    delete state.dailyMeta[d];
+  } else {
+    state.dailyMeta[d] = { ...(state.dailyMeta[d] || {}), energy };
+  }
+  saveState();
+  renderEnergyStrip();
+
+  if (announce && energy === 'low') {
+    playComfortSound();
+    setAssistantUI('comfort', 'Resting counts too. Take today at a gentle pace — Lumi is right here.');
+  } else if (announce && energy === 'steady') {
+    playSoftPop();
+    setAssistantUI('idle', 'A calm, steady pace goes a long way.');
+  } else if (announce && energy === 'high') {
+    playWakeSound();
+    setAssistantUI('joy', 'Lovely bright energy today! Enjoy it without rushing.');
+  }
+}
+
+function formatDateHeading(dKey) {
+  const t = today();
+  if (dKey === t) return 'Today';
+  if (dKey === shiftDateKey(t, -1)) return 'Yesterday';
+  const d = parseDateKeyLocal(dKey);
+  return d.toLocaleDateString(userLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function formatFriendlyDateRef(dKey) {
+  const t = today();
+  if (dKey === t) return 'today';
+  if (dKey === shiftDateKey(t, -1)) return 'yesterday';
+  const d = parseDateKeyLocal(dKey);
+  return d.toLocaleDateString(userLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 /* ---------------- Assistant UI State Machine ---------------- */
@@ -406,12 +411,16 @@ function hideBanner() {
 
 function updateModeTag() {
   const active = getActiveAiProvider();
-  const label = active === 'gemini'
-    ? '✨ Gemini AI'
-    : active === 'anthropic'
-      ? '✨ Claude AI'
-      : '⚡ Smart local';
-  $('#modeTag').textContent = label;
+  const trialRemaining = getTrialRemaining();
+  const info = getProviderDisplayInfo(active, { trialRemaining });
+  const modeTag = $('#modeTag');
+  if (modeTag) modeTag.textContent = info.badge;
+  const pill = $('#aiModePill');
+  if (pill) {
+    pill.textContent = info.badge;
+    pill.dataset.mode = active;
+    pill.title = `${info.detail} — tap to configure`;
+  }
 }
 
 /* ---------------- Voice Recognition (Continuous + Pause-Safe + Tap-to-Edit) ---------------- */
@@ -789,14 +798,16 @@ function offerToSave(text) {
   no.type = 'button'; no.className = 'btn sm'; no.textContent = 'Just chatting';
   yes.onclick = () => {
     box.remove();
-    applyOperations(parseTranscriptLocal(text, state.areas, state.entries.filter((e) => e.date === today())));
+    const dayEntries = state.entries.filter((e) => e.date === selectedDate);
+    const ops = parseTranscriptLocal(text, state.areas, dayEntries, { activeDate: selectedDate, todayDate: today() });
+    applyOperations(ops, { sourceTranscript: text });
   };
   no.onclick = () => box.remove();
   box.append(label, yes, no);
   $('#assistantBubble').after(box);
 }
 
-// A bigger reaction to sweet words: a copy of Lumi drifts around the screen.
+// A gentle reaction to sweet words: a copy of Lumi drifts around the screen.
 function flyLumi() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || $('.lumi-flyer')) return;
   const orb = $('#orbBtn');
@@ -832,7 +843,7 @@ function flyLumi() {
   flight.onfinish = () => { clearInterval(hearts); flyer.remove(); orb.style.visibility = ''; };
 }
 
-function showCompanionReply(reply, { mood = 'chat', lang = 'en', aiFallbackWarning = null } = {}) {
+function showCompanionReply(reply, { mood = 'chat', lang = 'en', energy = null, aiFallbackWarning = null } = {}) {
   $('#saveOffer')?.remove();
   $('#say').value = '';
   $('#resumeMicBtn').hidden = true;
@@ -840,7 +851,12 @@ function showCompanionReply(reply, { mood = 'chat', lang = 'en', aiFallbackWarni
     $('#typeDrawer').hidden = true;
     $('#typeToggleBtn').textContent = '⌨️ Type instead';
   }
-  const uiState = ['blush', 'joy', 'comfort'].includes(mood) ? mood : 'chat';
+  if (energy) {
+    setEnergyForDate(selectedDate, energy, { announce: false });
+  }
+  const uiState = energy === 'low'
+    ? 'comfort'
+    : (['blush', 'joy', 'comfort'].includes(mood) ? mood : 'chat');
   playMoodSound(uiState);
 
   setAssistantUI(uiState, reply);
@@ -862,20 +878,24 @@ async function handleSort() {
 
   if (!cleanedText) {
     playSoftPop();
-    setAssistantUI('idle', 'Tell Lumi what you did today — or just say hi!');
+    setAssistantUI('idle', 'Tell Lumi a little about your day — or just say hi.');
     return;
   }
 
   const t = today();
-  const todayEntries = state.entries.filter((e) => e.date === t);
+  const activeDayEntries = state.entries.filter((e) => e.date === selectedDate);
   const activeProvider = getActiveAiProvider();
-  const localIntent = detectCompanionIntent(cleanedText, state.areas, todayEntries);
+  const localIntent = detectCompanionIntent(cleanedText, state.areas, activeDayEntries);
   const detectedLang = localIntent?.lang || detectLanguage(cleanedText);
+  const localEnergy = localIntent?.energy || inferEnergyLevel(cleanedText);
 
-  // Instant playful companion reaction in local mode whenever there is no real task intent
+  // Instant gentle companion reaction in local mode whenever there is no real task intent
   if (activeProvider === 'local' && localIntent && localIntent.isCompanionOnly) {
     hideBanner();
-    showCompanionReply(localIntent.unsure ? "I'm not sure if that's something to log." : localIntent.reply, { mood: localIntent.mood, lang: detectedLang });
+    showCompanionReply(
+      localIntent.unsure ? "I'm not sure if that's something to log." : localIntent.reply,
+      { mood: localIntent.mood, lang: detectedLang, energy: localEnergy }
+    );
     if (localIntent.unsure) offerToSave(cleanedText);
     return;
   }
@@ -884,77 +904,104 @@ async function handleSort() {
   $('#resumeMicBtn').hidden = true;
   hideBanner();
   playTidySound();
-  setAssistantUI('processing', 'Tidying up and putting everything in place...');
+  setAssistantUI('processing', 'Gently tucking everything into place...');
 
-  const minBeat = new Promise((resolve) => setTimeout(resolve, 520));
+  const minBeat = new Promise((resolve) => setTimeout(resolve, 480));
 
   let aiResp = null;
   let aiFallbackWarning = null;
 
   try {
-    if (activeProvider === 'gemini') {
-      aiResp = await askLumiWithGemini(cleanedText, state.areas, todayEntries, getGeminiKey());
-    } else if (activeProvider === 'anthropic') {
-      aiResp = await askLumiWithAI(cleanedText, state.areas, todayEntries, getApiKey());
+    if (activeProvider !== 'local') {
+      aiResp = await askLumiUnified({
+        transcript: cleanedText,
+        areas: state.areas,
+        existingEntries: activeDayEntries,
+        activeDate: selectedDate,
+        todayDate: t,
+        provider: activeProvider,
+        geminiKey: getGeminiKey(),
+        anthropicKey: getApiKey(),
+        proxyEndpoint: getProxyEndpoint()
+      });
     }
   } catch (err) {
-    const label = activeProvider === 'gemini' ? 'Gemini AI' : 'Claude AI';
-    aiFallbackWarning = `${label} unavailable (${err.message || 'check API key'}) — Lumi handled it locally instead.`;
+    const label = activeProvider === 'gemini'
+      ? 'Gemini AI'
+      : activeProvider === 'anthropic'
+        ? 'Claude AI'
+        : 'Trial AI';
+    aiFallbackWarning = err?.quotaExceeded
+      ? 'Free Trial AI limit reached — add a free Gemini key in Settings or keep using Smart local mode.'
+      : `${label} unavailable (${err.message || 'check Settings'}) — Lumi handled it locally instead.`;
+    updateModeTag();
   }
 
   await minBeat;
+  updateModeTag();
 
-  // AI companion mode returned pure chat/affection/question with no tracker ops
+  const resolvedEnergy = aiResp?.energy || localEnergy || null;
+
+  // AI companion mode returned pure chat/affection/empathy with no tracker ops
   if (aiResp && !aiResp.operations.length && aiResp.reply) {
     showCompanionReply(aiResp.reply, {
-      mood: aiResp.mood || 'chat',
-      lang: aiResp.lang || detectedLang
+      mood: aiResp.mood || (resolvedEnergy === 'low' ? 'comfort' : 'chat'),
+      lang: aiResp.lang || detectedLang,
+      energy: resolvedEnergy
     });
     return;
   }
 
   // Fallback to local companion intent if AI failed on a non-task message
   if (!aiResp && localIntent && localIntent.isCompanionOnly) {
-    showCompanionReply(localIntent.unsure ? "I'm not sure if that's something to log." : localIntent.reply, {
-      mood: localIntent.mood,
-      lang: detectedLang,
-      aiFallbackWarning
-    });
+    showCompanionReply(
+      localIntent.unsure ? "I'm not sure if that's something to log." : localIntent.reply,
+      {
+        mood: localIntent.mood,
+        lang: detectedLang,
+        energy: resolvedEnergy,
+        aiFallbackWarning
+      }
+    );
     if (localIntent.unsure) offerToSave(cleanedText);
     return;
   }
 
-  const taskText = localIntent ? extractTaskPortion(cleanedText, state.areas, todayEntries) : cleanedText;
-  const ops = aiResp ? aiResp.operations : parseTranscriptLocal(taskText, state.areas, todayEntries);
+  const taskText = localIntent ? extractTaskPortion(cleanedText, state.areas, activeDayEntries) : cleanedText;
+  const ops = aiResp
+    ? aiResp.operations
+    : parseTranscriptLocal(taskText, state.areas, activeDayEntries, { activeDate: selectedDate, todayDate: t });
 
   if (!ops.length) {
     showCompanionReply(
-      localIntent?.reply || "Lumi is right here listening! Say 'I did ...' anytime you want me to log a task.",
-      { mood: localIntent?.mood || 'chat', lang: detectedLang, aiFallbackWarning }
+      localIntent?.reply || "Lumi is right here listening. Tell me anything you did whenever you're ready.",
+      { mood: localIntent?.mood || 'chat', lang: detectedLang, energy: resolvedEnergy, aiFallbackWarning }
     );
     return;
   }
 
   applyOperations(ops, {
+    sourceTranscript: cleanedText,
     aiFallbackWarning,
     companionReply: aiResp?.reply || localIntent?.reply || null,
-    companionMood: aiResp?.mood || localIntent?.mood || 'happy',
-    replyLang: aiResp?.lang || detectedLang
+    companionMood: aiResp?.mood || localIntent?.mood || (resolvedEnergy === 'low' ? 'comfort' : 'happy'),
+    replyLang: aiResp?.lang || detectedLang,
+    inferredEnergy: resolvedEnergy,
+    aiSuggestedAreas: aiResp?.suggestedAreas || []
   });
 }
 
 function applyOperations(ops, {
+  sourceTranscript = '',
   aiFallbackWarning = null,
   companionReply = null,
   companionMood = 'happy',
-  replyLang = 'en'
+  replyLang = 'en',
+  inferredEnergy = null,
+  aiSuggestedAreas = []
 } = {}) {
-  const t = today();
-  undoSnapshot = {
-    entries: cloneEntries(state.entries),
-    areas: cloneAreas(state.areas),
-    ticks: { ...state.ticks }
-  };
+  const wasColdStart = state.areas.length === 0;
+  undoSnapshot = takeUndoSnapshot();
 
   recentlyUpdatedIds = new Set();
   recentlyLandedAreaIds = new Set();
@@ -963,9 +1010,13 @@ function applyOperations(ops, {
   let updatedCount = 0;
   let deletedCount = 0;
   let inboxCount = 0;
+  const routedDates = new Set();
   const highlights = [];
 
   for (const op of ops) {
+    const opDate = op.date || selectedDate;
+    routedDates.add(opDate);
+
     if (op.action === 'delete' && op.targetId) {
       const idx = state.entries.findIndex((e) => e.id === op.targetId);
       if (idx >= 0) {
@@ -983,7 +1034,17 @@ function applyOperations(ops, {
         target.areaId = op.areaId || target.areaId;
         target.text = op.text || target.text;
         target.min = op.min != null ? op.min : target.min;
-        target.kg = op.kg != null ? op.kg : target.kg;
+        if (op.metricValue != null) {
+          target.metricValue = op.metricValue;
+          target.metricUnit = op.metricUnit || target.metricUnit;
+        }
+        if (op.kg != null) {
+          target.kg = op.kg;
+          if (target.metricValue == null) {
+            target.metricValue = op.kg;
+            target.metricUnit = 'kg';
+          }
+        }
         target.updatedAt = new Date().toISOString();
         recentlyUpdatedIds.add(target.id);
         recentlyLandedAreaIds.add(target.areaId);
@@ -1002,19 +1063,45 @@ function applyOperations(ops, {
     const areaId = op.areaId && (op.areaId === INBOX_ID || areaById.has(op.areaId))
       ? op.areaId
       : INBOX_ID;
+    const areaObj = areaById.get(areaId);
+    let metricValue = op.metricValue ?? op.kg ?? null;
+    let metricUnit = op.metricUnit ?? (op.kg != null ? 'kg' : null);
+    if (metricValue == null && op.min != null && areaObj?.metric?.enabled && normalizeUnit(areaObj.metric.unit) === 'min') {
+      metricValue = op.min;
+      metricUnit = areaObj.metric.unit;
+    }
+    const kgVal = op.kg ?? (metricValue != null && normalizeUnit(metricUnit) === 'kg' ? metricValue : null);
+
     state.entries.push({
       id,
-      date: t,
+      date: opDate,
       areaId,
       text: op.text,
       min: op.min ?? null,
-      kg: op.kg ?? null,
+      kg: kgVal,
+      metricValue,
+      metricUnit: metricValue != null ? (metricUnit || areaObj?.metric?.unit || null) : null,
       suggestedAreaName: areaId === INBOX_ID ? (op.suggestedAreaName || suggestAreaName(op.text)) : null,
       updatedAt: null
     });
     recentlyLandedAreaIds.add(areaId);
     addedCount++;
     if (areaId === INBOX_ID) inboxCount++;
+  }
+
+  // Apply inferred daily energy quietly to the primary logged date
+  const primaryDate = [...routedDates][0] || selectedDate;
+  if (inferredEnergy) {
+    if (!state.dailyMeta || typeof state.dailyMeta !== 'object') state.dailyMeta = {};
+    state.dailyMeta[primaryDate] = { ...(state.dailyMeta[primaryDate] || {}), energy: inferredEnergy };
+  }
+
+  // Zero-friction cold-start: suggest 2-4 clean focus areas right after first voice/text log
+  if (wasColdStart && addedCount > 0) {
+    const rawSuggestions = aiSuggestedAreas.length >= 2
+      ? aiSuggestedAreas
+      : suggestAreasFromTranscript(sourceTranscript, ops);
+    pendingSuggestedAreas = rawSuggestions.map((s) => ({ ...s, selected: true }));
   }
 
   $('#saveOffer')?.remove();
@@ -1027,18 +1114,34 @@ function applyOperations(ops, {
   }
   render();
 
+  // Gently note if entries were routed to a past date (e.g. "yesterday")
+  const otherDates = [...routedDates].filter((d) => d !== selectedDate);
+  const dateConfirmTxt = otherDates.length === 1
+    ? ` for ${formatFriendlyDateRef(otherDates[0])}`
+    : (otherDates.length > 1 ? ` across ${routedDates.size} days` : '');
+
   const summaryParts = [];
   if (updatedCount) summaryParts.push(highlights.filter((h) => h.startsWith('updated')).join(', '));
-  if (addedCount - inboxCount > 0) summaryParts.push(`tucked ${addedCount - inboxCount} ${addedCount - inboxCount === 1 ? 'activity' : 'activities'} in`);
-  if (inboxCount) summaryParts.push(`tucked ${inboxCount} ${inboxCount === 1 ? 'item' : 'items'} into Other / Inbox`);
+  if (addedCount - inboxCount > 0) summaryParts.push(`tucked ${addedCount - inboxCount} ${addedCount - inboxCount === 1 ? 'note' : 'notes'} in${dateConfirmTxt}`);
+  if (inboxCount) summaryParts.push(`saved ${inboxCount} ${inboxCount === 1 ? 'item' : 'items'}${dateConfirmTxt} to Other / Inbox`);
   if (deletedCount) summaryParts.push(`removed ${deletedCount}`);
 
   const summaryText = summaryParts.length
-    ? `Done! Lumi ${summaryParts.join('; ')}.`
-    : 'All done!';
+    ? `Saved! Lumi ${summaryParts.join('; ')}.`
+    : 'Saved gently.';
 
-  const bubbleMessage = companionReply || summaryText;
-  const finalState = ['blush', 'joy', 'comfort'].includes(companionMood) ? companionMood : 'done';
+  let bubbleMessage = companionReply || summaryText;
+  if (!companionReply && wasColdStart && pendingSuggestedAreas.length) {
+    bubbleMessage = `Logged${dateConfirmTxt}! I also suggested a few focus areas below if you'd like to keep them.`;
+  } else if (!companionReply && otherDates.length === 1) {
+    bubbleMessage = `Tucked into ${formatFriendlyDateRef(otherDates[0])} — showing up counts.`;
+  } else if (!companionReply && inferredEnergy === 'low') {
+    bubbleMessage = 'Got it saved for you. Small steps count on low-energy days — rest whenever you need.';
+  }
+
+  const finalState = inferredEnergy === 'low'
+    ? 'comfort'
+    : (['blush', 'joy', 'comfort'].includes(companionMood) ? companionMood : 'done');
 
   if (finalState === 'done') playSortedChime();
   else playMoodSound(finalState);
@@ -1058,16 +1161,18 @@ function handleUndo() {
   state.entries = cloneEntries(undoSnapshot.entries);
   state.areas = cloneAreas(undoSnapshot.areas);
   state.ticks = { ...undoSnapshot.ticks };
+  state.dailyMeta = cloneDailyMeta(undoSnapshot.dailyMeta);
   undoSnapshot = null;
+  pendingSuggestedAreas = [];
   recentlyUpdatedIds = new Set();
   recentlyLandedAreaIds = new Set();
   saveState();
   render();
   hideBanner();
-  setAssistantUI('idle', 'Undone! Everything is back how it was.');
+  setAssistantUI('idle', 'Undone — everything is right back where it was.');
 }
 
-/* ---------------- Stats Helpers ---------------- */
+/* ---------------- Stats Helpers (Calm Weekly Rhythm — No Guilt Streaks) ---------------- */
 
 const hasEntriesOn = (d, areaId) => state.entries.some((e) => e.date === d && e.areaId === areaId);
 const isDoneOn = (d, areaId) => Boolean(state.ticks[`${d}|${areaId}`] || hasEntriesOn(d, areaId));
@@ -1087,8 +1192,11 @@ function areaStats(areaId, fromDate, toDate) {
   };
 }
 
-function weekText(areaId) {
-  const s = areaStats(areaId, dateKey(mondayOf(new Date())), today());
+function weekText(areaId, refDateKey = selectedDate) {
+  const refDate = parseDateKeyLocal(refDateKey);
+  const monKey = dateKey(mondayOf(refDate));
+  const endKey = dateKey(addDays(mondayOf(refDate), 6));
+  const s = areaStats(areaId, monKey, endKey);
   if (s.min) return `${formatMin(s.min)} this week`;
   return `${s.days} ${s.days === 1 ? 'day' : 'days'} this week`;
 }
@@ -1098,19 +1206,16 @@ function last7Short(areaId) {
   return s.min ? formatMin(s.min) : `${s.days}d`;
 }
 
-function computeStreak() {
+function computeWeeklyActiveDays() {
   if (!state.areas.length) return 0;
-  let n = 0;
-  let d = new Date();
-  if (!state.areas.some((a) => isDoneOn(dateKey(d), a.id))) {
-    d = addDays(d, -1);
+  const mon = mondayOf(new Date());
+  let count = 0;
+  for (let i = 0; i < 7; i++) {
+    const dk = dateKey(addDays(mon, i));
+    if (dk > today()) break;
+    if (state.areas.some((a) => isDoneOn(dk, a.id))) count++;
   }
-  while (state.areas.some((a) => isDoneOn(dateKey(d), a.id))) {
-    n++;
-    d = addDays(d, -1);
-    if (n > 3650) break;
-  }
-  return n;
+  return count;
 }
 
 /* ---------------- Rendering ---------------- */
@@ -1123,6 +1228,44 @@ function areaOptionsHtml(selectedId) {
   return opts.join('');
 }
 
+function renderEntryMetricBadge(entry, area) {
+  const mv = entry.metricValue ?? entry.kg ?? null;
+  const mu = entry.metricUnit ?? (entry.kg != null ? 'kg' : (area?.metric?.enabled ? area.metric.unit : null));
+  const parts = [];
+  if (entry.min) parts.push(`· ${esc(formatMin(entry.min))}`);
+  if (mv != null && (!entry.min || normalizeUnit(mu) !== 'min')) {
+    parts.push(`· ${esc(formatMetricShort(mv, mu))}`);
+  }
+  return parts.map((p) => `<span>${p}</span>`).join('');
+}
+
+function renderSparklineSvg(area) {
+  if (!area?.metric?.enabled) return '';
+  const ref = parseDateKeyLocal(selectedDate);
+  const pts = [];
+  for (let i = 13; i >= 0; i--) {
+    const dk = dateKey(addDays(ref, -i));
+    const v = areaMetricOnDate(area, state.entries, dk);
+    if (v != null) pts.push(v);
+  }
+  if (pts.length < 2) return '';
+  const minV = Math.min(...pts);
+  const maxV = Math.max(...pts);
+  const span = maxV - minV || 1;
+  const w = 56;
+  const h = 18;
+  const coords = pts.map((v, idx) => {
+    const x = pts.length === 1 ? w / 2 : (idx / (pts.length - 1)) * (w - 4) + 2;
+    const y = h - 2 - ((v - minV) / span) * (h - 5);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const lastCoord = coords[coords.length - 1].split(',');
+  return `<svg class="area-sparkline" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+    <polyline fill="none" stroke="${safeColor(area.color)}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" points="${coords.join(' ')}"/>
+    <circle cx="${lastCoord[0]}" cy="${lastCoord[1]}" r="2.2" fill="${safeColor(area.color)}"/>
+  </svg>`;
+}
+
 function renderEntryRow(entry, { showDate = false } = {}) {
   const area = state.areas.find((a) => a.id === entry.areaId);
   const icon = area ? area.icon : '📥';
@@ -1130,13 +1273,15 @@ function renderEntryRow(entry, { showDate = false } = {}) {
   const isUpdated = recentlyUpdatedIds.has(entry.id);
 
   if (editingEntryId === entry.id) {
-    const showKg = Boolean(area?.tracksWeight || entry.kg != null);
+    const metricUnit = area?.metric?.enabled ? area.metric.unit : (entry.metricUnit || (entry.kg != null ? 'kg' : ''));
+    const showMetricInput = Boolean(metricUnit && normalizeUnit(metricUnit) !== 'min');
+    const curMetricVal = entry.metricValue ?? entry.kg ?? '';
     return `<li class="log-item" data-entry-id="${esc(entry.id)}">
       <form class="inline-edit" data-edit-form="${esc(entry.id)}">
         <select name="areaId" aria-label="Focus area">${areaOptionsHtml(entry.areaId)}</select>
         <input name="text" value="${esc(entry.text)}" required aria-label="Activity description" style="flex: 1 1 180px;">
         <input name="min" type="number" min="0" inputmode="numeric" value="${entry.min ?? ''}" placeholder="Min" aria-label="Minutes" style="width: 82px;">
-        ${showKg ? `<input name="kg" type="number" step="0.1" inputmode="decimal" value="${entry.kg ?? ''}" placeholder="kg" aria-label="Weight kg" style="width: 82px;">` : ''}
+        ${showMetricInput ? `<input name="metricValue" type="number" step="any" min="0" inputmode="decimal" value="${curMetricVal}" placeholder="${esc(metricUnit)}" aria-label="${esc(metricUnit)}" style="width: 90px;"><input type="hidden" name="metricUnit" value="${esc(metricUnit)}">` : ''}
         <button class="btn pri sm" type="submit">Save</button>
         <button class="btn sm" type="button" data-cancel-edit>Cancel</button>
       </form>
@@ -1148,9 +1293,8 @@ function renderEntryRow(entry, { showDate = false } = {}) {
     <div class="log-body">
       <div class="log-text">${esc(entry.text)}</div>
       <div class="log-meta">
-        <span>${showDate ? esc(entry.date) : esc(areaName)}</span>
-        ${entry.min ? `<span>· ${esc(formatMin(entry.min))}</span>` : ''}
-        ${entry.kg ? `<span>· ${esc(entry.kg)} kg</span>` : ''}
+        <span>${showDate ? esc(formatFriendlyDateRef(entry.date)) : esc(areaName)}</span>
+        ${renderEntryMetricBadge(entry, area)}
         ${isUpdated ? '<span class="badge-updated">Updated</span>' : ''}
       </div>
     </div>
@@ -1188,9 +1332,8 @@ function renderInbox() {
         <div class="log-body">
           <div class="log-text">${esc(entry.text)}</div>
           <div class="log-meta">
-            <span>${esc(entry.date === today() ? 'Today' : entry.date)}</span>
-            ${entry.min ? `<span>· ${esc(formatMin(entry.min))}</span>` : ''}
-            ${entry.kg ? `<span>· ${esc(entry.kg)} kg</span>` : ''}
+            <span>${esc(formatDateHeading(entry.date))}</span>
+            ${renderEntryMetricBadge(entry, null)}
           </div>
         </div>
         <button class="mini-act" type="button" data-del-entry="${esc(entry.id)}" aria-label="Delete inbox item" title="Delete">×</button>
@@ -1205,76 +1348,164 @@ function renderInbox() {
   }).join('');
 }
 
+function renderDateSwitcher() {
+  const t = today();
+  if (selectedDate > t) selectedDate = t;
+  const label = $('#dateLabel');
+  if (label) label.textContent = formatDateHeading(selectedDate);
+  const picker = $('#datePickerInput');
+  if (picker) {
+    picker.max = t;
+    picker.value = selectedDate;
+  }
+  const nextBtn = $('#nextDayBtn');
+  if (nextBtn) nextBtn.disabled = selectedDate >= t;
+  const jumpBtn = $('#jumpTodayBtn');
+  if (jumpBtn) jumpBtn.hidden = selectedDate === t;
+}
+
+function renderEnergyStrip() {
+  const cur = getEnergyForDate(selectedDate);
+  document.querySelectorAll('#energyStrip .energy-pill').forEach((btn) => {
+    btn.setAttribute('aria-pressed', btn.dataset.energy === cur ? 'true' : 'false');
+  });
+}
+
+function renderSuggestedAreas() {
+  const card = $('#suggestedAreasCard');
+  if (!card) return;
+  if (!pendingSuggestedAreas.length || state.areas.length > 0) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  $('#suggestedChips').innerHTML = pendingSuggestedAreas.map((s, idx) => {
+    const meta = s.metric?.enabled && s.metric.unit
+      ? ` · ${s.metric.unit}`
+      : (s.goalDays ? ` · ${s.goalDays}d/wk` : '');
+    return `<button type="button" class="suggested-chip${s.selected ? ' selected' : ''}" data-toggle-suggested="${idx}" aria-pressed="${s.selected ? 'true' : 'false'}">
+      <span>${s.selected ? '✓' : '+'}</span>
+      <span>${s.icon} ${esc(s.name)}</span>
+      ${meta ? `<span class="suggested-chip-meta">${esc(meta)}</span>` : ''}
+    </button>`;
+  }).join('');
+}
+
+function renderStarterPacks() {
+  const grid = $('#starterPacksGrid');
+  if (!grid) return;
+  grid.innerHTML = STARTER_PACKS.map((pack) => `
+    <button type="button" class="starter-pack-card" data-starter-pack="${esc(pack.id)}">
+      <span class="starter-pack-icon" aria-hidden="true">${pack.icon}</span>
+      <span class="starter-pack-title">${esc(pack.title)}</span>
+      <span class="starter-pack-desc">${esc(pack.tagline)}</span>
+    </button>
+  `).join('');
+}
+
+function renderViewVisibility() {
+  const isInsights = activeView === 'insights';
+  $('#todayView').hidden = isInsights;
+  $('#insightsView').hidden = !isInsights;
+  $('#dateSwitcher').hidden = isInsights;
+  $('#tabToday').classList.toggle('active', !isInsights);
+  $('#tabToday').setAttribute('aria-selected', !isInsights ? 'true' : 'false');
+  $('#tabInsights').classList.toggle('active', isInsights);
+  $('#tabInsights').setAttribute('aria-selected', isInsights ? 'true' : 'false');
+}
+
 function renderHome() {
   const loc = userLocale();
   const t = today();
+  const activeDay = selectedDate;
+  const isViewingToday = activeDay === t;
 
-  $('#dateLabel').textContent = new Date().toLocaleDateString(loc, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long'
-  });
+  renderDateSwitcher();
+  renderEnergyStrip();
+  renderViewVisibility();
 
-  const streak = computeStreak();
-  const streakChip = $('#streakChip');
-  if (state.areas.length && streak > 0) {
-    streakChip.textContent = `🔥 ${streak}-day streak`;
-    streakChip.hidden = false;
-  } else {
-    streakChip.hidden = true;
+  // Calm weekly rhythm indicator (no punishing daily streaks)
+  const weeklyDays = computeWeeklyActiveDays();
+  const rhythmChip = $('#rhythmChip');
+  if (rhythmChip) {
+    if (state.areas.length && weeklyDays > 0) {
+      rhythmChip.textContent = weeklyDays >= 3
+        ? `🌿 Steady week · ${weeklyDays}/7 days`
+        : `🌿 ${weeklyDays} active ${weeklyDays === 1 ? 'day' : 'days'} this week`;
+      rhythmChip.hidden = false;
+    } else {
+      rhythmChip.hidden = true;
+    }
   }
 
   updateModeTag();
+  renderSuggestedAreas();
 
-  // Focus Areas (completely empty initial state when state.areas.length === 0)
   const hasAreas = state.areas.length > 0;
   $('#areasEmpty').hidden = hasAreas;
   $('#addAreaBtn').hidden = !hasAreas;
   $('#areasProgress').hidden = !hasAreas;
 
-  if (hasAreas) {
-    const doneCount = state.areas.filter((a) => isDoneOn(t, a.id)).length;
-    $('#areasProgress').textContent = `${doneCount} of ${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'} active today`;
+  if (!hasAreas) {
+    renderStarterPacks();
+    $('#areasGrid').innerHTML = '';
+  } else {
+    const doneCount = state.areas.filter((a) => isDoneOn(activeDay, a.id)).length;
+    $('#areasProgress').textContent = `${doneCount} of ${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'} active ${formatFriendlyDateRef(activeDay)} · showing up counts`;
+
+    const refMon = dateKey(mondayOf(parseDateKeyLocal(activeDay)));
+    const refSun = dateKey(addDays(mondayOf(parseDateKeyLocal(activeDay)), 6));
 
     $('#areasGrid').innerHTML = state.areas.map((a) => {
-      const done = isDoneOn(t, a.id);
-      const todayEntries = state.entries.filter((e) => e.date === t && e.areaId === a.id);
-      const todayMin = todayEntries.reduce((s, e) => s + (Number(e.min) || 0), 0);
-      const todayLabel = done
-        ? (todayMin ? `${formatMin(todayMin)} today` : (todayEntries.length ? `${todayEntries.length} logged` : 'Done today'))
-        : 'Tap for stats';
-      const goalTxt = a.goalDays
-        ? ` · goal ${areaStats(a.id, dateKey(mondayOf(new Date())), t).days}/${a.goalDays}d`
-        : '';
+      const done = isDoneOn(activeDay, a.id);
+      const dayEntries = state.entries.filter((e) => e.date === activeDay && e.areaId === a.id);
+      const dayMin = dayEntries.reduce((s, e) => s + (Number(e.min) || 0), 0);
+      const dayMetricVal = a.metric?.enabled ? areaMetricOnDate(a, state.entries, activeDay) : null;
 
+      let dayLabel = 'Tap to open';
+      if (dayMetricVal != null && a.metric?.enabled) {
+        const targetPart = a.metric.target ? ` / ${formatNumberCompact(a.metric.target)}` : '';
+        dayLabel = `${formatNumberCompact(dayMetricVal)}${targetPart} ${a.metric.unit}`;
+      } else if (done) {
+        dayLabel = dayMin
+          ? `${formatMin(dayMin)} ${isViewingToday ? 'today' : ''}`.trim()
+          : (dayEntries.length ? `${dayEntries.length} logged` : (isViewingToday ? 'Done today' : 'Logged'));
+      }
+
+      const weekDays = areaStats(a.id, refMon, refSun).days;
+      const goalTxt = a.goalDays ? ` · goal ${weekDays}/${a.goalDays}d` : '';
+      const sparkline = renderSparklineSvg(a);
       const landed = recentlyLandedAreaIds.has(a.id);
+
       return `<div class="area-card${done ? ' done' : ''}${landed ? ' lumi-landed' : ''}" style="--c: ${safeColor(a.color)}">
         <span class="area-accent" aria-hidden="true"></span>
-        <button class="area-tick" type="button" data-tick="${esc(a.id)}" aria-label="${done ? 'Marked active today' : 'Mark done today'}">${done ? '✓' : '○'}</button>
+        <button class="area-tick" type="button" data-tick="${esc(a.id)}" aria-label="${done ? 'Marked active' : 'Mark active'}">${done ? '✓' : '○'}</button>
         <button class="area-open" type="button" data-open-area="${esc(a.id)}">
-          <span class="area-name">${a.icon} ${esc(a.name)}</span>
-          <span class="area-stat">${esc(todayLabel)} · ${esc(weekText(a.id))}${esc(goalTxt)}</span>
+          <div class="area-card-top">
+            <span class="area-name">${a.icon} ${esc(a.name)}</span>
+            ${sparkline}
+          </div>
+          <span class="area-stat">${esc(dayLabel)} · ${esc(weekText(a.id, activeDay))}${esc(goalTxt)}</span>
         </button>
-        <button class="area-del" type="button" data-delete-area="${esc(a.id)}" aria-label="Delete ${esc(a.name)}" title="Delete section">×</button>
+        <button class="area-del" type="button" data-delete-area="${esc(a.id)}" aria-label="Remove ${esc(a.name)}" title="Remove focus area">×</button>
       </div>`;
     }).join('');
-  } else {
-    $('#areasGrid').innerHTML = '';
   }
 
   // Other / Inbox
   renderInbox();
 
-  // Logged today (only valid focus-area entries; inbox items live in Other / Inbox)
+  // Logged for Selected Date (only valid focus-area entries; inbox items live in Other / Inbox)
   const validIds = new Set(state.areas.map((a) => a.id));
-  const todayAreaEntries = state.entries.filter((e) => e.date === t && validIds.has(e.areaId));
-  const showLogSection = hasAreas || todayAreaEntries.length > 0;
+  const dayAreaEntries = state.entries.filter((e) => e.date === activeDay && validIds.has(e.areaId));
+  const showLogSection = hasAreas || dayAreaEntries.length > 0;
   $('#todayLogSection').hidden = !showLogSection;
+  $('#logHeading').textContent = isViewingToday ? 'Logged today' : `Logged ${formatFriendlyDateRef(activeDay)}`;
 
   if (showLogSection) {
-    $('#logList').innerHTML = todayAreaEntries.length
-      ? todayAreaEntries.map((e) => renderEntryRow(e)).join('')
-      : `<li class="log-item"><span class="sub">Nothing logged in your focus areas yet today. Tap the assistant above and speak!</span></li>`;
+    $('#logList').innerHTML = dayAreaEntries.length
+      ? dayAreaEntries.map((e) => renderEntryRow(e)).join('')
+      : `<li class="log-item"><span class="sub">${isViewingToday ? 'Quiet day so far — tap Lumi whenever you feel like sharing.' : 'Resting day — nothing logged here yet. You can add a note above anytime.'}</span></li>`;
   }
 
   // 7-day overview (only shown once at least one focus area exists)
@@ -1309,18 +1540,31 @@ function renderDetail() {
   const tw = areaStats(area.id, dateKey(m0), t);
   const lw = areaStats(area.id, dateKey(addDays(m0, -7)), dateKey(addDays(m0, -1)));
   const days = Array.from({ length: 7 }, (_, i) => addDays(new Date(), i - 6));
-  const perDay = days.map((d) => areaStats(area.id, dateKey(d), dateKey(d)));
-  const useMin = perDay.some((p) => p.min > 0);
-  const vals = perDay.map((p) => (useMin ? p.min : p.count));
+
+  const useMetric = Boolean(area.metric?.enabled && area.metric.unit);
+  const perDay = days.map((d) => {
+    const dk = dateKey(d);
+    const st = areaStats(area.id, dk, dk);
+    const mv = useMetric ? areaMetricOnDate(area, state.entries, dk) : null;
+    return { ...st, metricVal: mv };
+  });
+  const useMin = !useMetric && perDay.some((p) => p.min > 0);
+  const vals = perDay.map((p) => (useMetric ? (p.metricVal || 0) : (useMin ? p.min : p.count)));
   const maxVal = Math.max(1, ...vals);
 
-  const barsHtml = days.map((d, i) => `
-    <div class="bar">
-      <b>${vals[i] ? esc(useMin ? formatMin(vals[i]) : String(vals[i])) : ''}</b>
-      <i style="height: ${Math.round((vals[i] / maxVal) * 70)}px"></i>
-      <span>${esc(d.toLocaleDateString(loc, { weekday: 'narrow' }))}</span>
-    </div>
-  `).join('');
+  const barsHtml = days.map((d, i) => {
+    const v = vals[i];
+    const barLabel = !v
+      ? ''
+      : (useMetric ? formatNumberCompact(v) : (useMin ? formatMin(v) : String(v)));
+    return `
+      <div class="bar">
+        <b>${esc(barLabel)}</b>
+        <i style="height: ${Math.round((v / maxVal) * 70)}px"></i>
+        <span>${esc(d.toLocaleDateString(loc, { weekday: 'narrow' }))}</span>
+      </div>
+    `;
+  }).join('');
 
   const weeksHtml = [0, 1, 2, 3].map((i) => {
     const start = addDays(m0, -7 * i);
@@ -1333,19 +1577,30 @@ function renderDetail() {
     </tr>`;
   }).join('');
 
-  let weightCard = '';
-  if (area.tracksWeight) {
-    const weighIns = state.entries
-      .filter((e) => e.areaId === area.id && e.kg != null)
+  let metricCard = '';
+  if (useMetric) {
+    const metricEntries = state.entries
+      .filter((e) => e.areaId === area.id && entryMetricValueForArea(e, area) != null)
       .sort((a, b) => (a.date < b.date ? -1 : 1));
-    if (weighIns.length) {
-      const first = Number(weighIns[0].kg);
-      const latest = Number(weighIns[weighIns.length - 1].kg);
-      const diff = latest - first;
-      weightCard = `<div class="stat-tile" style="margin-top: 10px;">
-        <b>${esc(latest)} kg</b>
-        <span>latest weigh-in${weighIns.length > 1 ? `, ${diff > 0 ? '+' : ''}${diff.toFixed(1)} kg since ${esc(weighIns[0].date)}` : ''}</span>
-      </div>`;
+    if (metricEntries.length) {
+      if (area.metric.mode === 'latest') {
+        const first = entryMetricValueForArea(metricEntries[0], area);
+        const latest = entryMetricValueForArea(metricEntries[metricEntries.length - 1], area);
+        const diff = latest - first;
+        metricCard = `<div class="stat-tile" style="margin-top: 10px;">
+          <b>${esc(formatMetricShort(latest, area.metric.unit))}</b>
+          <span>latest logged${metricEntries.length > 1 ? ` · ${diff > 0 ? '+' : ''}${diff.toFixed(1)} ${esc(area.metric.unit)} since ${esc(metricEntries[0].date)}` : ''}</span>
+        </div>`;
+      } else {
+        const weekTotal = state.entries
+          .filter((e) => e.areaId === area.id && e.date >= dateKey(m0) && e.date <= t)
+          .reduce((s, e) => s + (entryMetricValueForArea(e, area) || 0), 0);
+        const targetTxt = area.metric.target ? ` · daily target ${formatNumberCompact(area.metric.target)} ${area.metric.unit}` : '';
+        metricCard = `<div class="stat-tile" style="margin-top: 10px;">
+          <b>${esc(formatMetricShort(weekTotal, area.metric.unit))}</b>
+          <span>logged this week${esc(targetTxt)}</span>
+        </div>`;
+      }
     }
   }
 
@@ -1354,39 +1609,41 @@ function renderDetail() {
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, 12);
 
+  const showCustomMetricInput = useMetric && normalizeUnit(area.metric.unit) !== 'min';
+
   $('#detail').innerHTML = `
     <div class="detail-topbar">
       <button class="btn sm" id="detailBack" type="button">← Back</button>
-      <button class="btn sm danger" id="detailDeleteTop" type="button">Delete section</button>
+      <button class="btn sm danger" id="detailDeleteTop" type="button">Remove area</button>
     </div>
     <h1 style="margin-top: 14px;">${area.icon} ${esc(area.name)}</h1>
     ${area.description ? `<div class="sub" style="margin-top: 4px;">Keywords: ${esc(area.description)}</div>` : ''}
 
     <div class="stat-grid">
       <div class="stat-tile"><b>${tw.min ? esc(formatMin(tw.min)) : '–'}</b><span>this week</span></div>
-      <div class="stat-tile"><b>${tw.days}/7</b><span>days active</span></div>
+      <div class="stat-tile"><b>${tw.days}${area.goalDays ? `/${area.goalDays}` : '/7'}</b><span>${area.goalDays ? 'weekly goal' : 'days active'}</span></div>
       <div class="stat-tile"><b>${tw.count}</b><span>entries</span></div>
     </div>
-    <div class="sub">Last week: ${lw.min ? esc(formatMin(lw.min)) : 'no time logged'}, ${lw.days} days active.</div>
-    ${weightCard}
+    <div class="sub">Last week: ${lw.min ? esc(formatMin(lw.min)) : 'resting week'}, ${lw.days} active ${lw.days === 1 ? 'day' : 'days'}.</div>
+    ${metricCard}
 
-    <div class="sec-head"><h2>Last 7 days</h2></div>
+    <div class="sec-head"><h2>Last 7 days${useMetric ? ` (${esc(area.metric.unit)})` : ''}</h2></div>
     <div class="card-box"><div class="bars" style="--c: ${safeColor(area.color)}">${barsHtml}</div></div>
 
     <div class="sec-head"><h2>Week by week</h2></div>
     <div class="card-box"><table>${weeksHtml}</table></div>
 
-    <div class="sec-head"><h2>Add entry for today</h2></div>
+    <div class="sec-head"><h2>Add note for ${esc(formatFriendlyDateRef(selectedDate))}</h2></div>
     <form class="form-row" id="detailAddForm">
       <input class="field" id="detailText" placeholder="What did you do?" style="flex: 1 1 100%;">
       <input class="field" id="detailMin" type="number" min="0" inputmode="numeric" placeholder="Minutes" style="width: 108px;">
-      ${area.tracksWeight ? `<input class="field" id="detailKg" type="number" step="0.1" inputmode="decimal" placeholder="Weight kg" style="width: 112px;">` : ''}
+      ${showCustomMetricInput ? `<input class="field" id="detailMetricVal" type="number" step="any" min="0" inputmode="decimal" placeholder="${esc(area.metric.unit)}" style="width: 116px;">` : ''}
       <button class="btn pri sm" type="submit">Add</button>
     </form>
 
-    <div class="sec-head"><h2>Recent entries</h2></div>
+    <div class="sec-head"><h2>Recent notes</h2></div>
     <ul class="log-list" id="detailLogList">
-      ${recent.length ? recent.map((e) => renderEntryRow(e, { showDate: true })).join('') : `<li class="log-item"><span class="sub">No entries yet for this area.</span></li>`}
+      ${recent.length ? recent.map((e) => renderEntryRow(e, { showDate: true })).join('') : `<li class="log-item"><span class="sub">No notes here yet — showing up counts whenever you're ready.</span></li>`}
     </ul>
 
     <div class="sec-head"><h2>Edit focus area</h2></div>
@@ -1400,11 +1657,23 @@ function renderDetail() {
         <input class="field" id="editAreaDesc" value="${esc(area.description || '')}" maxlength="160" placeholder="Keywords for sorting (optional)" style="flex: 1;">
         <input class="field" id="editAreaGoal" type="number" min="0" max="7" value="${area.goalDays || 0}" style="width: 72px;" aria-label="Weekly goal days" title="Goal days per week">
       </div>
-      <div class="form-row" style="justify-content: space-between;">
-        <label class="check-row">
-          <input id="editAreaWeight" type="checkbox"${area.tracksWeight ? ' checked' : ''}>
-          <span>Track body weight (kg)</span>
+      <div class="metric-config-box" style="margin-bottom: 12px;">
+        <label class="check-row" style="font-weight: 600;">
+          <input id="editAreaMetricToggle" type="checkbox"${area.metric?.enabled ? ' checked' : ''}>
+          <span>Track a number</span>
         </label>
+        <div class="metric-fields" id="editAreaMetricFields"${area.metric?.enabled ? '' : ' hidden'}>
+          <div class="form-row" style="gap: 8px;">
+            <input class="field" id="editAreaMetricUnit" value="${esc(area.metric?.unit || '')}" maxlength="18" placeholder="Unit (kg, min, km, pages…)" style="flex: 1 1 110px;">
+            <select class="field" id="editAreaMetricMode" style="flex: 1 1 130px;">
+              <option value="sum"${area.metric?.mode !== 'latest' ? ' selected' : ''}>Daily total</option>
+              <option value="latest"${area.metric?.mode === 'latest' ? ' selected' : ''}>Latest value</option>
+            </select>
+            <input class="field" id="editAreaMetricTarget" type="number" step="any" min="0" value="${area.metric?.target ?? ''}" placeholder="Target" style="width: 90px;">
+          </div>
+        </div>
+      </div>
+      <div class="form-row" style="justify-content: flex-end;">
         <button class="btn pri sm" type="submit">Save changes</button>
       </div>
     </form>
@@ -1412,7 +1681,7 @@ function renderDetail() {
     <div class="form-row" style="margin-top: 12px;">
       <button class="btn sm" id="moveAreaUp" type="button">↑ Move up</button>
       <button class="btn sm" id="moveAreaDown" type="button">↓ Move down</button>
-      <button class="btn sm danger" id="removeAreaBtn" type="button">Delete section</button>
+      <button class="btn sm danger" id="removeAreaBtn" type="button">Remove area</button>
     </div>
   `;
 }
@@ -1439,9 +1708,16 @@ function closeDetail() {
   renderHome();
 }
 
-/* ---------------- Create Focus Area Modal ---------------- */
+/* ---------------- Create Focus Area Modal & Onboarding ---------------- */
 
 let selectedColor = PALETTE[0];
+
+function syncUnitPresetChips() {
+  const val = normalizeUnit($('#newAreaMetricUnit').value);
+  document.querySelectorAll('#unitPresetRow .unit-chip').forEach((btn) => {
+    btn.classList.toggle('sel', btn.dataset.unitPreset === val);
+  });
+}
 
 function openAreaModal(prefillName = '') {
   const modal = $('#areaModal');
@@ -1449,11 +1725,16 @@ function openAreaModal(prefillName = '') {
   $('#newAreaName').value = prefillName;
   $('#newAreaIcon').value = prefillName ? guessEmoji(prefillName) : EMOJI_CHOICES[state.areas.length % EMOJI_CHOICES.length];
   $('#newAreaDesc').value = '';
-  $('#newAreaGoal').value = '0';
-  $('#newAreaWeight').checked = guessTracksWeight(prefillName);
+  $('#newAreaGoal').value = '3';
+  $('#newAreaMetricToggle').checked = false;
+  $('#newAreaMetricFields').hidden = true;
+  $('#newAreaMetricUnit').value = '';
+  $('#newAreaMetricMode').value = 'sum';
+  $('#newAreaMetricTarget').value = '';
   $('#areaFormMsg').textContent = '';
 
   renderModalPickers();
+  syncUnitPresetChips();
   modal.hidden = false;
   $('#newAreaName').focus();
 }
@@ -1472,13 +1753,14 @@ function renderModalPickers() {
   ).join('');
 }
 
-function createFocusArea({ name, icon, color, description = '', goalDays = 0, tracksWeight = false }) {
+function createFocusArea({ name, icon, color, description = '', goalDays = 0, metric = null, tracksWeight = false }) {
   const cleanName = String(name || '').trim().slice(0, 40);
   if (!cleanName) return null;
 
   const existing = state.areas.find((a) => a.name.toLowerCase() === cleanName.toLowerCase());
   if (existing) return existing;
 
+  const normMetric = normalizeMetric(metric, Boolean(tracksWeight));
   const area = {
     id: makeId('area'),
     icon: safeIcon(icon || guessEmoji(cleanName)),
@@ -1486,34 +1768,89 @@ function createFocusArea({ name, icon, color, description = '', goalDays = 0, tr
     color: safeColor(color || PALETTE[state.areas.length % PALETTE.length]),
     description: String(description || '').trim().slice(0, 160),
     goalDays: Math.max(0, Math.min(7, parseInt(goalDays, 10) || 0)),
-    tracksWeight: Boolean(tracksWeight)
+    metric: normMetric,
+    tracksWeight: Boolean(normMetric.enabled && normalizeUnit(normMetric.unit) === 'kg')
   };
   state.areas.push(area);
   saveState();
   return area;
 }
 
+function applyStarterPack(packId) {
+  const pack = STARTER_PACKS.find((p) => p.id === packId);
+  if (!pack) return;
+  undoSnapshot = takeUndoSnapshot();
+  pendingSuggestedAreas = [];
+
+  for (const spec of pack.areas) {
+    createFocusArea(spec);
+  }
+  playSortedChime();
+  render();
+  setAssistantUI('done', `${pack.title} is ready — everything is editable whenever you like.`);
+  showBanner(`Added ${pack.title} (${pack.areas.length} focus areas).`, { allowUndo: true });
+}
+
+function acceptSuggestedAreas() {
+  const chosen = pendingSuggestedAreas.filter((s) => s.selected);
+  if (!chosen.length) {
+    pendingSuggestedAreas = [];
+    renderHome();
+    return;
+  }
+
+  undoSnapshot = takeUndoSnapshot();
+  const created = [];
+  for (const spec of chosen) {
+    const area = createFocusArea(spec);
+    if (area) created.push(area);
+  }
+
+  // Re-route any existing Inbox items that match the newly created Focus Areas
+  let moved = 0;
+  for (const entry of state.entries) {
+    if (entry.areaId !== INBOX_ID) continue;
+    const sample = `${entry.text} ${entry.suggestedAreaName || ''}`;
+    const ops = parseTranscriptLocal(sample, created, []);
+    if (ops.length && ops[0].areaId && ops[0].areaId !== INBOX_ID) {
+      entry.areaId = ops[0].areaId;
+      entry.suggestedAreaName = null;
+      moved++;
+    }
+  }
+
+  pendingSuggestedAreas = [];
+  saveState();
+  playSortedChime();
+  render();
+  setAssistantUI('done', 'Your space is all set up! Tap Lumi anytime to log more.');
+  showBanner(
+    `Added ${created.length} focus ${created.length === 1 ? 'area' : 'areas'}${moved ? ` and tucked ${moved} ${moved === 1 ? 'note' : 'notes'} in` : ''}.`,
+    { allowUndo: true }
+  );
+}
+
 function promoteInboxEntry(entryId, suggestedName) {
   const entry = state.entries.find((e) => e.id === entryId);
   if (!entry) return;
 
-  undoSnapshot = {
-    entries: cloneEntries(state.entries),
-    areas: cloneAreas(state.areas),
-    ticks: { ...state.ticks }
-  };
+  undoSnapshot = takeUndoSnapshot();
 
   const label = (suggestedName || entry.suggestedAreaName || suggestAreaName(entry.text)).trim();
+  const inferredMetric = entry.metricUnit && entry.metricValue != null
+    ? { enabled: true, unit: entry.metricUnit, mode: normalizeUnit(entry.metricUnit) === 'kg' ? 'latest' : 'sum', target: null }
+    : null;
+
   const area = createFocusArea({
     name: label,
     icon: guessEmoji(label),
     color: PALETTE[state.areas.length % PALETTE.length],
-    tracksWeight: guessTracksWeight(label)
+    goalDays: 3,
+    metric: inferredMetric
   });
 
   if (!area) return;
 
-  // Move this entry and any other inbox items sharing the same suggested area name
   let moved = 0;
   for (const e of state.entries) {
     if (e.id === entryId || (e.areaId === INBOX_ID && (e.suggestedAreaName || '').toLowerCase() === label.toLowerCase())) {
@@ -1523,6 +1860,7 @@ function promoteInboxEntry(entryId, suggestedName) {
     }
   }
 
+  pendingSuggestedAreas = [];
   saveState();
   render();
   showBanner(`Created "${area.name}" and moved ${moved} ${moved === 1 ? 'item' : 'items'} out of Inbox.`, { allowUndo: true });
@@ -1536,6 +1874,16 @@ function updateBackupInfo() {
   let last = null;
   try { last = localStorage.getItem(BACKUP_TS_STORAGE); } catch (_) {}
   el.textContent = `${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'}, ${state.entries.length} ${state.entries.length === 1 ? 'entry' : 'entries'} stored locally. ${last ? `Last backup: ${last.slice(0, 10)}.` : 'No backup downloaded yet.'}`;
+}
+
+function updateSettingsAiStatus() {
+  const active = getActiveAiProvider();
+  const trialRemaining = getTrialRemaining();
+  const info = getProviderDisplayInfo(active, { trialRemaining });
+  const statusEl = $('#settingsAiStatus');
+  if (statusEl) statusEl.textContent = `Active engine: ${info.detail}`;
+  const trialOpt = $('#aiTrialOption');
+  if (trialOpt) trialOpt.hidden = !getProxyEndpoint();
 }
 
 function openSettingsModal() {
@@ -1552,6 +1900,7 @@ function openSettingsModal() {
   $('#aiProviderSelect').value = getAiProvider();
   $('#settingsMsg').textContent = '';
   try { $('#voiceLangSelect').value = localStorage.getItem(LANG_STORAGE) || ''; } catch (_) {}
+  updateSettingsAiStatus();
   updateBackupInfo();
   $('#settingsModal').hidden = false;
 }
@@ -1577,6 +1926,81 @@ function toggleTheme() {
 }
 
 /* ---------------- Event Listeners ---------------- */
+
+// View tabs (Today / Insights)
+document.querySelectorAll('.view-tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    const nextView = tab.dataset.view === 'insights' ? 'insights' : 'today';
+    if (nextView === activeView) return;
+    activeView = nextView;
+    render();
+  });
+});
+
+// Date navigation (< Yesterday | Today > + native date picker)
+$('#prevDayBtn').addEventListener('click', () => {
+  selectedDate = shiftDateKey(selectedDate, -1);
+  editingEntryId = null;
+  renderHome();
+});
+
+$('#nextDayBtn').addEventListener('click', () => {
+  const next = shiftDateKey(selectedDate, 1);
+  selectedDate = next > today() ? today() : next;
+  editingEntryId = null;
+  renderHome();
+});
+
+$('#datePickerInput').addEventListener('change', (e) => {
+  const val = e.target.value;
+  if (!val) return;
+  selectedDate = val > today() ? today() : val;
+  editingEntryId = null;
+  renderHome();
+});
+
+$('#jumpTodayBtn').addEventListener('click', () => {
+  selectedDate = today();
+  editingEntryId = null;
+  renderHome();
+});
+
+// Quiet daily energy pills
+$('#energyStrip').addEventListener('click', (e) => {
+  const btn = e.target.closest('.energy-pill');
+  if (!btn) return;
+  const val = btn.dataset.energy;
+  const cur = getEnergyForDate(selectedDate);
+  const next = cur === val ? null : val;
+  setEnergyForDate(selectedDate, next, { announce: Boolean(next) });
+});
+
+// Tappable AI Mode status pills open Settings directly
+$('#aiModePill').addEventListener('click', openSettingsModal);
+$('#modeTag').addEventListener('click', openSettingsModal);
+
+// Talk-first cold-start suggested focus areas
+$('#suggestedChips').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-toggle-suggested]');
+  if (!chip) return;
+  const idx = Number(chip.dataset.toggleSuggested);
+  if (!pendingSuggestedAreas[idx]) return;
+  pendingSuggestedAreas[idx].selected = !pendingSuggestedAreas[idx].selected;
+  renderSuggestedAreas();
+});
+$('#acceptSuggestedBtn').addEventListener('click', acceptSuggestedAreas);
+$('#customizeSuggestedBtn').addEventListener('click', () => openAreaModal());
+$('#dismissSuggestedBtn').addEventListener('click', () => {
+  pendingSuggestedAreas = [];
+  renderSuggestedAreas();
+});
+
+// 1-Click Starter Packs
+$('#starterPacksGrid').addEventListener('click', (e) => {
+  const card = e.target.closest('[data-starter-pack]');
+  if (!card) return;
+  applyStarterPack(card.dataset.starterPack);
+});
 
 $('#orbBtn').addEventListener('click', () => startListening());
 $('#doneSpeakingBtn').addEventListener('click', () => stopThenSend());
@@ -1624,7 +2048,7 @@ $('#say').addEventListener('keydown', (e) => {
   }
 });
 
-// Focus area modal triggers
+// Focus area modal triggers & generic numeric tracking controls
 $('#createFirstAreaBtn').addEventListener('click', () => openAreaModal());
 $('#addAreaBtn').addEventListener('click', () => openAreaModal());
 $('#closeAreaModal').addEventListener('click', closeAreaModal);
@@ -1632,6 +2056,25 @@ $('#cancelAreaModal').addEventListener('click', closeAreaModal);
 $('#areaModal').addEventListener('click', (e) => {
   if (e.target === $('#areaModal')) closeAreaModal();
 });
+
+$('#newAreaMetricToggle').addEventListener('change', (e) => {
+  $('#newAreaMetricFields').hidden = !e.target.checked;
+  if (e.target.checked && !$('#newAreaMetricUnit').value.trim()) {
+    $('#newAreaMetricUnit').value = 'min';
+    syncUnitPresetChips();
+  }
+});
+
+$('#unitPresetRow').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-unit-preset]');
+  if (!btn) return;
+  const preset = btn.dataset.unitPreset;
+  $('#newAreaMetricUnit').value = preset;
+  $('#newAreaMetricMode').value = preset === 'kg' ? 'latest' : 'sum';
+  syncUnitPresetChips();
+});
+
+$('#newAreaMetricUnit').addEventListener('input', syncUnitPresetChips);
 
 $('#newAreaName').addEventListener('input', (e) => {
   const val = e.target.value.trim();
@@ -1641,7 +2084,6 @@ $('#newAreaName').addEventListener('input', (e) => {
     $('#newAreaIcon').value = guessed;
     renderModalPickers();
   }
-  $('#newAreaWeight').checked = guessTracksWeight(val, $('#newAreaDesc').value);
 });
 
 $('#emojiGrid').addEventListener('click', (e) => {
@@ -1666,14 +2108,33 @@ $('#areaForm').addEventListener('submit', (e) => {
     $('#areaFormMsg').textContent = 'You already have a focus area with that name.';
     return;
   }
+
+  const metricEnabled = $('#newAreaMetricToggle').checked;
+  const metricUnit = $('#newAreaMetricUnit').value.trim();
+  if (metricEnabled && !metricUnit) {
+    $('#areaFormMsg').textContent = 'Pick a unit preset or type a custom unit (or turn off number tracking).';
+    $('#newAreaMetricUnit').focus();
+    return;
+  }
+
+  const metric = metricEnabled
+    ? {
+        enabled: true,
+        unit: metricUnit,
+        mode: $('#newAreaMetricMode').value === 'latest' ? 'latest' : 'sum',
+        target: $('#newAreaMetricTarget').value ? Number($('#newAreaMetricTarget').value) : null
+      }
+    : { enabled: false, unit: '', mode: 'sum', target: null };
+
   createFocusArea({
     name,
     icon: $('#newAreaIcon').value,
     color: selectedColor,
     description: $('#newAreaDesc').value,
     goalDays: $('#newAreaGoal').value,
-    tracksWeight: $('#newAreaWeight').checked
+    metric
   });
+  pendingSuggestedAreas = [];
   closeAreaModal();
   render();
   if (assistantState === 'idle') setAssistantUI('idle', defaultIdleBubble());
@@ -1688,10 +2149,10 @@ function openDeleteAreaModal(areaId) {
   pendingDeleteAreaId = areaId;
 
   const entryCount = state.entries.filter((e) => e.areaId === areaId).length;
-  $('#deleteAreaPrompt').textContent = `Delete ${area.icon} "${area.name}"?`;
+  $('#deleteAreaPrompt').textContent = `Remove ${area.icon} "${area.name}"?`;
   $('#deleteAreaStats').textContent = entryCount
-    ? `This section has ${entryCount} logged ${entryCount === 1 ? 'entry' : 'entries'}. You can undo right away if you change your mind.`
-    : 'This section has no logged entries yet. You can undo right away if you change your mind.';
+    ? `This area has ${entryCount} saved ${entryCount === 1 ? 'note' : 'notes'}. You can undo right away if you change your mind.`
+    : 'This area has no saved notes yet. You can undo right away if you change your mind.';
   $('#deleteKeepInbox').checked = false;
   $('#deleteKeepWrap').hidden = entryCount === 0;
   $('#deleteAreaModal').hidden = false;
@@ -1712,11 +2173,7 @@ function confirmDeleteArea() {
   }
 
   const keepInInbox = $('#deleteKeepInbox').checked;
-  undoSnapshot = {
-    entries: cloneEntries(state.entries),
-    areas: cloneAreas(state.areas),
-    ticks: { ...state.ticks }
-  };
+  undoSnapshot = takeUndoSnapshot();
 
   state.areas = state.areas.filter((a) => a.id !== areaId);
   if (keepInInbox) {
@@ -1745,8 +2202,8 @@ function confirmDeleteArea() {
   if (assistantState === 'idle') setAssistantUI('idle', defaultIdleBubble());
   showBanner(
     keepInInbox
-      ? `Deleted "${area.name}" and kept its entries in Other / Inbox.`
-      : `Deleted "${area.name}".`,
+      ? `Removed "${area.name}" and kept its notes in Other / Inbox.`
+      : `Removed "${area.name}".`,
     { allowUndo: true }
   );
 }
@@ -1758,7 +2215,7 @@ $('#deleteAreaModal').addEventListener('click', (e) => {
   if (e.target === $('#deleteAreaModal')) closeDeleteAreaModal();
 });
 
-// Focus area cards click (tick, open detail, or delete section)
+// Focus area cards click (tick for selectedDate, open detail, or remove area)
 $('#areasGrid').addEventListener('click', (e) => {
   const delBtn = e.target.closest('[data-delete-area]');
   if (delBtn) {
@@ -1773,12 +2230,11 @@ $('#areasGrid').addEventListener('click', (e) => {
   const tickBtn = e.target.closest('[data-tick]');
   if (!tickBtn) return;
   const areaId = tickBtn.dataset.tick;
-  const t = today();
-  if (hasEntriesOn(t, areaId)) {
+  if (hasEntriesOn(selectedDate, areaId)) {
     openDetail(areaId);
     return;
   }
-  const key = `${t}|${areaId}`;
+  const key = `${selectedDate}|${areaId}`;
   state.ticks[key] = !state.ticks[key];
   saveState();
   renderHome();
@@ -1810,7 +2266,7 @@ $('#inboxList').addEventListener('change', (e) => {
   render();
 });
 
-// Shared inline edit / delete delegation for Today's Log and Detail Log
+// Shared inline edit / delete delegation for Selected Day Log and Detail Log
 function handleLogClick(e) {
   const delBtn = e.target.closest('[data-del-entry]');
   if (delBtn) {
@@ -1844,11 +2300,20 @@ function handleLogSubmit(e) {
   const minRaw = fd.get('min');
   const minNum = minRaw !== '' && minRaw != null ? Math.round(Number(minRaw)) : null;
   entry.min = Number.isFinite(minNum) && minNum > 0 ? minNum : null;
-  if (fd.has('kg')) {
-    const kgRaw = fd.get('kg');
-    const kgNum = kgRaw !== '' && kgRaw != null ? Number(kgRaw) : null;
-    entry.kg = Number.isFinite(kgNum) && kgNum > 0 ? kgNum : null;
+
+  const targetArea = state.areas.find((a) => a.id === entry.areaId);
+  if (fd.has('metricValue')) {
+    const mvRaw = fd.get('metricValue');
+    const mvNum = mvRaw !== '' && mvRaw != null ? Number(mvRaw) : null;
+    const mUnit = String(fd.get('metricUnit') || targetArea?.metric?.unit || '').trim() || null;
+    entry.metricValue = Number.isFinite(mvNum) && mvNum > 0 ? Math.round(mvNum * 100) / 100 : null;
+    entry.metricUnit = entry.metricValue != null ? mUnit : null;
+    entry.kg = (entry.metricValue != null && normalizeUnit(entry.metricUnit) === 'kg') ? entry.metricValue : null;
+  } else if (targetArea?.metric?.enabled && normalizeUnit(targetArea.metric.unit) === 'min') {
+    entry.metricValue = entry.min;
+    entry.metricUnit = entry.min ? targetArea.metric.unit : null;
   }
+
   editingEntryId = null;
   saveState();
   render();
@@ -1880,21 +2345,37 @@ $('#detail').addEventListener('click', (e) => {
   handleLogClick(e);
 });
 
+$('#detail').addEventListener('change', (e) => {
+  if (e.target.id === 'editAreaMetricToggle') {
+    const box = $('#editAreaMetricFields');
+    if (box) box.hidden = !e.target.checked;
+  }
+});
+
 $('#detail').addEventListener('submit', (e) => {
   if (e.target.id === 'detailAddForm') {
     e.preventDefault();
+    const area = state.areas.find((a) => a.id === openAreaId);
     const text = $('#detailText').value.trim();
     const minVal = Math.round(Number($('#detailMin').value)) || null;
-    const kgEl = $('#detailKg');
-    const kgVal = kgEl ? (Number(kgEl.value) || null) : null;
-    if (!text && !minVal && !kgVal) return;
+    const mvEl = $('#detailMetricVal');
+    const mvRaw = mvEl && mvEl.value !== '' ? Number(mvEl.value) : null;
+    const validMv = Number.isFinite(mvRaw) && mvRaw > 0 ? Math.round(mvRaw * 100) / 100 : null;
+    if (!text && !minVal && !validMv) return;
+
+    const unit = area?.metric?.enabled ? area.metric.unit : null;
+    const finalMv = validMv ?? (minVal && unit && normalizeUnit(unit) === 'min' ? minVal : null);
+    const finalKg = finalMv != null && normalizeUnit(unit) === 'kg' ? finalMv : null;
+
     state.entries.push({
       id: makeId('ent'),
-      date: today(),
+      date: selectedDate,
       areaId: openAreaId,
-      text: text || (kgVal ? 'Weigh-in' : 'Session'),
+      text: text || (finalMv && unit ? `${formatNumberCompact(finalMv)} ${unit}` : 'Session'),
       min: minVal > 0 ? minVal : null,
-      kg: kgVal > 0 ? kgVal : null,
+      kg: finalKg,
+      metricValue: finalMv,
+      metricUnit: finalMv != null ? unit : null,
       suggestedAreaName: null,
       updatedAt: null
     });
@@ -1913,7 +2394,14 @@ $('#detail').addEventListener('submit', (e) => {
     area.color = safeColor($('#editAreaColor').value);
     area.description = $('#editAreaDesc').value.trim().slice(0, 160);
     area.goalDays = Math.max(0, Math.min(7, parseInt($('#editAreaGoal').value, 10) || 0));
-    area.tracksWeight = $('#editAreaWeight').checked;
+
+    const mEnabled = $('#editAreaMetricToggle')?.checked;
+    const mUnit = ($('#editAreaMetricUnit')?.value || '').trim();
+    const mMode = $('#editAreaMetricMode')?.value === 'latest' ? 'latest' : 'sum';
+    const mTarget = $('#editAreaMetricTarget')?.value ? Number($('#editAreaMetricTarget').value) : null;
+    area.metric = normalizeMetric(mEnabled && mUnit ? { enabled: true, unit: mUnit, mode: mMode, target: mTarget } : null, false);
+    area.tracksWeight = Boolean(area.metric.enabled && normalizeUnit(area.metric.unit) === 'kg');
+
     saveState();
     render();
     return;
@@ -1967,6 +2455,7 @@ $('#saveGeminiKeyBtn').addEventListener('click', () => {
     }
     $('#settingsMsg').textContent = 'Gemini API key saved locally in this browser! Lumi AI is ready.';
     updateModeTag();
+    updateSettingsAiStatus();
   } catch (_) {
     $('#settingsMsg').textContent = 'Could not save key in this browser.';
   }
@@ -1978,6 +2467,7 @@ $('#clearGeminiKeyBtn').addEventListener('click', () => {
   $('#clearGeminiKeyBtn').hidden = true;
   $('#settingsMsg').textContent = 'Gemini API key removed.';
   updateModeTag();
+  updateSettingsAiStatus();
 });
 
 $('#saveKeyBtn').addEventListener('click', () => {
@@ -1993,6 +2483,7 @@ $('#saveKeyBtn').addEventListener('click', () => {
     $('#clearKeyBtn').hidden = false;
     $('#settingsMsg').textContent = 'Anthropic API key saved locally in this browser.';
     updateModeTag();
+    updateSettingsAiStatus();
   } catch (_) {
     $('#settingsMsg').textContent = 'Could not save key in this browser.';
   }
@@ -2004,17 +2495,19 @@ $('#clearKeyBtn').addEventListener('click', () => {
   $('#clearKeyBtn').hidden = true;
   $('#settingsMsg').textContent = 'Anthropic API key removed.';
   updateModeTag();
+  updateSettingsAiStatus();
 });
 
 $('#aiProviderSelect').addEventListener('change', (e) => {
   const val = e.target.value;
   try { localStorage.setItem(AI_PROVIDER_STORAGE, val); } catch (_) {}
   updateModeTag();
+  updateSettingsAiStatus();
   const active = getActiveAiProvider();
   if (val === 'gemini' && active !== 'gemini') {
-    $('#settingsMsg').textContent = 'Paste a free Gemini API key above to activate Gemini AI.';
+    $('#settingsMsg').textContent = 'Paste a free Gemini API key below to activate Gemini AI.';
   } else if (val === 'anthropic' && active !== 'anthropic') {
-    $('#settingsMsg').textContent = 'Paste an Anthropic API key above to activate Claude AI.';
+    $('#settingsMsg').textContent = 'Paste an Anthropic API key below to activate Claude AI.';
   } else {
     $('#settingsMsg').textContent = `AI mode updated (${$('#modeTag').textContent}).`;
   }
@@ -2029,7 +2522,7 @@ $('#voiceLangSelect').addEventListener('change', (e) => {
 });
 
 $('#exportBtn').addEventListener('click', () => {
-  const payload = { ...state, schemaVersion: 3, exportedAt: new Date().toISOString() };
+  const payload = { ...state, schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString() };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
@@ -2049,7 +2542,7 @@ $('#importInput').addEventListener('change', async (e) => {
     if (!parsed || (!Array.isArray(parsed.entries) && !Array.isArray(parsed.areas))) {
       throw new Error('invalid');
     }
-    const normalized = normalizeState(parsed);
+    const normalized = normalizeState(parsed, today());
     const ok = confirm(
       `Replace your current data (${state.entries.length} entries) with this backup (${normalized.areas.length} areas, ${normalized.entries.length} entries)?`
     );
@@ -2058,9 +2551,10 @@ $('#importInput').addEventListener('change', async (e) => {
       return;
     }
     state = normalized;
+    pendingSuggestedAreas = [];
     saveState();
     render();
-    $('#settingsMsg').textContent = 'Backup restored.';
+    $('#settingsMsg').textContent = 'Backup restored safely.';
   } catch (_) {
     $('#settingsMsg').textContent = 'That file does not look like a valid Lumi backup.';
   }
@@ -2068,11 +2562,14 @@ $('#importInput').addEventListener('change', async (e) => {
 });
 
 $('#resetDataBtn').addEventListener('click', () => {
-  const ok = confirm('Clear all focus areas and logged entries from this browser? This cannot be undone unless you downloaded a backup.');
+  const ok = confirm('Clear all focus areas and logged notes from this browser? This cannot be undone unless you downloaded a backup.');
   if (!ok) return;
   playUndoSound();
   state = emptyState();
+  selectedDate = today();
+  activeView = 'today';
   undoSnapshot = null;
+  pendingSuggestedAreas = [];
   recentlyUpdatedIds = new Set();
   try {
     localStorage.removeItem(STORAGE_KEY);

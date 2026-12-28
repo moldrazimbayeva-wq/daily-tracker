@@ -23,18 +23,39 @@
   <main>
     <div id="home">
       <header class="topbar">
-        <div>
+        <div class="topbar-brand">
           <h1>Lumi Tracker</h1>
-          <div class="topbar-meta" id="dateLabel"></div>
+          <div class="topbar-subrow">
+            <span class="rhythm-chip" id="rhythmChip" hidden></span>
+            <button class="ai-mode-pill" id="aiModePill" type="button" title="Configure AI mode in Settings" aria-label="Active AI mode, open Settings"></button>
+          </div>
         </div>
         <div class="topbar-actions">
-          <div class="streak-chip" id="streakChip" hidden></div>
           <button class="icon-btn" id="soundBtn" type="button" aria-label="Toggle Lumi sounds" title="Toggle Lumi sounds">🔊</button>
           <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch colour theme" title="Switch theme">🌓</button>
           <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings and backup" title="Settings">⚙️</button>
         </div>
       </header>
 
+      <!-- Calm primary view tabs (Today / Insights) & date navigation -->
+      <div class="nav-strip">
+        <div class="view-tabs" role="tablist" aria-label="Views">
+          <button class="view-tab active" id="tabToday" type="button" role="tab" aria-selected="true" data-view="today">Today</button>
+          <button class="view-tab" id="tabInsights" type="button" role="tab" aria-selected="false" data-view="insights">Insights</button>
+        </div>
+
+        <div class="date-switcher" id="dateSwitcher" aria-label="Choose day">
+          <button class="date-nav-btn" id="prevDayBtn" type="button" aria-label="Previous day" title="Previous day">‹</button>
+          <label class="date-pill-label" title="Pick any date">
+            <span id="dateLabel">Today</span>
+            <input class="date-picker-input" id="datePickerInput" type="date" aria-label="Pick calendar date">
+          </label>
+          <button class="date-nav-btn" id="nextDayBtn" type="button" aria-label="Next day" title="Next day" disabled>›</button>
+          <button class="date-today-jump" id="jumpTodayBtn" type="button" hidden>Today</button>
+        </div>
+      </div>
+
+      <div id="todayView">
       <!-- Lumi: Soft Casper-Inspired Floating Voice Companion -->
       <section class="assistant-card" id="assistantCard" data-state="idle" aria-label="Lumi voice companion">
         <div class="assistant-hero">
@@ -271,10 +292,16 @@
           </div>
         </div>
 
-        <!-- Subtle footer row: optional typing toggle + mode badge -->
+        <!-- Subtle footer row: typing toggle, quiet energy tag, and tappable AI mode pill -->
         <div class="assistant-foot">
           <button class="text-link-btn" id="typeToggleBtn" type="button">⌨️ Type instead</button>
-          <span class="mode-tag" id="modeTag"></span>
+          <div class="energy-strip" id="energyStrip" role="group" aria-label="Daily energy level">
+            <span class="energy-label">Energy</span>
+            <button class="energy-pill" type="button" data-energy="low" aria-pressed="false">🌙 Low</button>
+            <button class="energy-pill" type="button" data-energy="steady" aria-pressed="false">🌿 Steady</button>
+            <button class="energy-pill" type="button" data-energy="high" aria-pressed="false">☀️ High</button>
+          </div>
+          <button class="mode-tag" id="modeTag" type="button" title="Tap to change AI mode in Settings"></button>
         </div>
 
         <!-- Compact collapsible typing & edit drawer -->
@@ -283,8 +310,8 @@
             <textarea
               id="say"
               class="transcript-input"
-              placeholder="Tell Lumi what you did… e.g. I did fitness for 1 hour, oh sorry it was 2 hours"
-              aria-label="Tell Lumi what you did today"
+              placeholder="Tell Lumi about your day… e.g. 45 minutes at the gym, read 20 pages, or yesterday I walked 5 km"
+              aria-label="Tell Lumi what you did"
             ></textarea>
           </div>
           <div class="assistant-actions">
@@ -296,7 +323,7 @@
 
         <div class="tidy-bar" id="tidyBar" hidden role="status" aria-live="polite">
           <span class="tidy-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-          <span id="tidyText">Tidying up and putting everything in place...</span>
+          <span id="tidyText">Gently tucking everything into place...</span>
         </div>
 
         <div class="status-banner" id="statusBanner" hidden role="status" aria-live="polite">
@@ -305,7 +332,23 @@
         </div>
       </section>
 
-      <!-- Focus Areas Section (Empty Initial State for new users) -->
+      <!-- Talk-First Cold-Start Suggested Focus Areas (appears right after a first-time user speaks/types) -->
+      <section class="suggested-card" id="suggestedAreasCard" hidden aria-labelledby="suggestedHeading">
+        <div class="suggested-head">
+          <div>
+            <h2 id="suggestedHeading">Lumi suggested focus areas for you</h2>
+            <div class="sub">Based on what you just shared — pick the ones you'd like to keep.</div>
+          </div>
+          <button class="icon-btn sm-icon" id="dismissSuggestedBtn" type="button" aria-label="Dismiss suggestions">✕</button>
+        </div>
+        <div class="suggested-chips" id="suggestedChips"></div>
+        <div class="suggested-actions">
+          <button class="btn pri sm" id="acceptSuggestedBtn" type="button">Add selected areas ✨</button>
+          <button class="btn sm" id="customizeSuggestedBtn" type="button">Create custom</button>
+        </div>
+      </section>
+
+      <!-- Focus Areas Section (Zero-Friction Onboarding for new users) -->
       <section id="areasSection" aria-labelledby="areasHeading">
         <div class="sec-head">
           <h2 id="areasHeading">Focus areas</h2>
@@ -313,10 +356,10 @@
         </div>
 
         <div class="empty-hero" id="areasEmpty" hidden>
-          <div class="empty-hero-badge" aria-hidden="true">✨</div>
-          <h3>Create Your Daily Space</h3>
-          <p>Start fresh from zero and add the sections that matter to you. Everyone who opens this link gets their own private space.</p>
-          <button class="btn pri" id="createFirstAreaBtn" type="button">+ Add your first section</button>
+          <h3>Or start with a gentle preset</h3>
+          <p>Tap Lumi above and just talk — or pick a starter space below. Everything stays private on your device and can be edited anytime.</p>
+          <div class="starter-packs-grid" id="starterPacksGrid"></div>
+          <button class="btn sm" id="createFirstAreaBtn" type="button" style="margin-top: 12px;">✨ Start from scratch</button>
         </div>
 
         <div class="areas-grid" id="areasGrid"></div>
@@ -332,11 +375,11 @@
           </div>
           <span class="sub" id="inboxCount"></span>
         </div>
-        <div class="sub" style="margin-bottom: 10px;">Activities that didn't match an existing focus area yet. Assign them or turn one into a new focus area in a click.</div>
+        <div class="sub" style="margin-bottom: 10px;">Notes that haven't matched a focus area yet. Assign them or turn one into a focus area in a click.</div>
         <ul class="inbox-list" id="inboxList"></ul>
       </section>
 
-      <!-- Logged Today -->
+      <!-- Logged Today / Selected Date -->
       <section id="todayLogSection" hidden aria-labelledby="logHeading">
         <div class="sec-head">
           <h2 id="logHeading">Logged today</h2>
@@ -351,6 +394,10 @@
         </div>
         <div class="card-box" id="weekTable"></div>
       </section>
+      </div> <!-- /#todayView -->
+
+      <!-- Secondary Insights / History View (30-Day Consistency Heatmap, Numeric Trends & Weekly Lumi Recap) -->
+      <section id="insightsView" hidden aria-label="Insights and 30-day history"></section>
     </div>
 
     <!-- Focus Area Detail View -->
@@ -367,7 +414,7 @@
       <form id="areaForm">
         <div class="form-group">
           <label for="newAreaName">Name</label>
-          <input class="field" id="newAreaName" type="text" maxlength="40" required placeholder="e.g., Fitness, Work, Study, Reading">
+          <input class="field" id="newAreaName" type="text" maxlength="40" required placeholder="e.g., Movement, Deep Work, Reading, Hydration">
         </div>
         <div class="form-group">
           <label for="newAreaIcon">Icon</label>
@@ -381,22 +428,55 @@
           <div class="swatch-row" id="swatchRow"></div>
         </div>
         <div class="form-group">
-          <label for="newAreaDesc">Keywords / description <span class="sub">(optional)</span></label>
-          <input class="field" id="newAreaDesc" type="text" maxlength="160" placeholder="Words that help sort notes, e.g., gym, workout, running">
+          <label for="newAreaDesc">Keywords / hints <span class="sub">(optional)</span></label>
+          <input class="field" id="newAreaDesc" type="text" maxlength="160" placeholder="Words that help Lumi sort notes, e.g., gym, walk, yoga">
         </div>
-        <div class="form-row" style="justify-content: space-between; margin-bottom: 16px;">
-          <label class="check-row">
-            <input id="newAreaWeight" type="checkbox">
-            <span>Track body weight (kg)</span>
-          </label>
-          <label class="form-row" style="gap: 6px; font-size: 13.5px;">
-            <span>Weekly goal</span>
-            <input class="field" id="newAreaGoal" type="number" min="0" max="7" value="0" style="width: 66px; padding: 6px 8px;">
-            <span class="sub">days</span>
+        <div class="form-group">
+          <label class="form-row" style="gap: 8px;">
+            <span>Weekly rhythm goal</span>
+            <input class="field" id="newAreaGoal" type="number" min="0" max="7" value="3" style="width: 68px; padding: 8px 10px;">
+            <span class="sub">days / week (0 = open pace)</span>
           </label>
         </div>
+
+        <!-- Generic Numeric Tracking Toggle & Configuration -->
+        <div class="metric-config-box">
+          <label class="check-row" style="font-weight: 600;">
+            <input id="newAreaMetricToggle" type="checkbox">
+            <span>Track a number <span class="sub" style="font-weight: 400;">(optional)</span></span>
+          </label>
+
+          <div class="metric-fields" id="newAreaMetricFields" hidden>
+            <div class="form-group" style="margin-bottom: 10px;">
+              <label for="newAreaMetricUnit">Unit</label>
+              <div class="unit-preset-row" id="unitPresetRow">
+                <button class="unit-chip" type="button" data-unit-preset="min">min</button>
+                <button class="unit-chip" type="button" data-unit-preset="kg">kg</button>
+                <button class="unit-chip" type="button" data-unit-preset="km">km</button>
+                <button class="unit-chip" type="button" data-unit-preset="g">g</button>
+                <button class="unit-chip" type="button" data-unit-preset="pages">pages</button>
+                <button class="unit-chip" type="button" data-unit-preset="glasses">glasses</button>
+              </div>
+              <input class="field" id="newAreaMetricUnit" type="text" maxlength="18" placeholder="Or type a custom unit (e.g., steps, cups, reps)">
+            </div>
+            <div class="form-row" style="gap: 10px; align-items: stretch;">
+              <div class="form-group" style="flex: 1; margin-bottom: 0;">
+                <label for="newAreaMetricMode">Tracking mode</label>
+                <select class="field" id="newAreaMetricMode">
+                  <option value="sum">Daily total (e.g., min, water, pages)</option>
+                  <option value="latest">Latest value (e.g., body weight)</option>
+                </select>
+              </div>
+              <div class="form-group" style="width: 112px; margin-bottom: 0;">
+                <label for="newAreaMetricTarget">Target <span class="sub">(opt.)</span></label>
+                <input class="field" id="newAreaMetricTarget" type="number" step="any" min="0" inputmode="decimal" placeholder="e.g., 30">
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="sub" id="areaFormMsg" style="margin-bottom: 10px;"></div>
-        <div class="form-row" style="justify-content: flex-end;">
+        <div class="form-row" style="justify-content: flex-end; margin-top: 12px;">
           <button class="btn" id="cancelAreaModal" type="button">Cancel</button>
           <button class="btn pri" type="submit">Create area</button>
         </div>
@@ -408,7 +488,7 @@
   <div class="modal-backdrop" id="deleteAreaModal" hidden role="dialog" aria-modal="true" aria-labelledby="deleteAreaTitle">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 id="deleteAreaTitle">Delete focus area</h2>
+        <h2 id="deleteAreaTitle">Remove focus area</h2>
         <button class="icon-btn" id="closeDeleteAreaModal" type="button" aria-label="Close">✕</button>
       </div>
       <p id="deleteAreaPrompt" style="margin: 0 0 10px; font-weight: 500;"></p>
@@ -419,7 +499,7 @@
       </label>
       <div class="form-row" style="justify-content: flex-end;">
         <button class="btn" id="cancelDeleteArea" type="button">Cancel</button>
-        <button class="btn danger-solid" id="confirmDeleteAreaBtn" type="button">Delete section</button>
+        <button class="btn danger-solid" id="confirmDeleteAreaBtn" type="button">Remove area</button>
       </div>
     </div>
   </div>
@@ -432,12 +512,25 @@
         <button class="icon-btn" id="closeSettingsModal" type="button" aria-label="Close">✕</button>
       </div>
 
+      <div class="settings-status-banner" id="settingsAiStatus"></div>
+
+      <div class="form-group">
+        <label for="aiProviderSelect">AI mode</label>
+        <select class="field" id="aiProviderSelect">
+          <option value="auto">Auto (Gemini / Claude / Trial AI / Local)</option>
+          <option value="trial" id="aiTrialOption" hidden>Trial AI (free starter logs)</option>
+          <option value="gemini">Gemini AI (free tier)</option>
+          <option value="anthropic">Anthropic Claude</option>
+          <option value="local">Smart local only (100% offline)</option>
+        </select>
+      </div>
+
       <div class="form-group">
         <label for="geminiKeyInput">Gemini API key <span class="badge-free">Free tier</span></label>
         <div class="sub">
-          Free real AI for transcript cleanup, smart sorting, self-correction &amp; cute replies in any language. Get a free key at
+          Free AI for transcript cleanup, temporal dates, numeric extraction &amp; warm multilingual replies. Get a free key at
           <a class="inline-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.
-          Your key stays in this browser only.
+          Stored in this browser only.
         </div>
         <div class="form-row" style="margin-top: 4px;">
           <input class="field" id="geminiKeyInput" type="password" autocomplete="off" placeholder="AIza…" style="flex: 1;">
@@ -448,22 +541,12 @@
 
       <div class="form-group">
         <label for="apiKeyInput">Anthropic API key <span class="sub">(optional)</span></label>
-        <div class="sub">Optional alternative to use Claude AI instead of Gemini. Stays in this browser only.</div>
+        <div class="sub">Optional alternative to use Claude AI instead of Gemini. Stored in this browser only.</div>
         <div class="form-row" style="margin-top: 4px;">
           <input class="field" id="apiKeyInput" type="password" autocomplete="off" placeholder="sk-ant-…" style="flex: 1;">
           <button class="btn sm" id="saveKeyBtn" type="button">Save</button>
           <button class="btn sm danger" id="clearKeyBtn" type="button" hidden>Remove</button>
         </div>
-      </div>
-
-      <div class="form-group">
-        <label for="aiProviderSelect">AI mode</label>
-        <select class="field" id="aiProviderSelect">
-          <option value="auto">Auto (Gemini if set, else Claude, else Local)</option>
-          <option value="gemini">Gemini AI (free tier)</option>
-          <option value="anthropic">Anthropic Claude</option>
-          <option value="local">Smart local only (no API calls)</option>
-        </select>
       </div>
 
       <div class="form-group">
