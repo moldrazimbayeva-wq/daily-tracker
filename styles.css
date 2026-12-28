@@ -1081,104 +1081,129 @@ select:focus-visible {
   font-size: 14.5px;
 }
 
-/* Focus Area Cards Grid */
+/* Focus Areas Compact 4-Column Square Grid */
 .areas-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 
-@media (max-width: 430px) {
-  .areas-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.area-card {
+.area-tile {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  border-radius: 18px;
+  padding: 8px 6px;
+  border: 1.5px solid color-mix(in srgb, var(--c) 24%, var(--bd));
+  background: color-mix(in srgb, var(--c) 12%, var(--surface));
+  color: var(--tx);
   display: flex;
-  align-items: stretch;
-  background: var(--surface);
-  border: 1px solid var(--bd);
-  border-radius: var(--radius-md);
-  overflow: hidden;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease;
 }
 
-.area-card:hover {
-  transform: translateY(-1px);
+.area-tile:hover {
+  transform: translateY(-2px);
   box-shadow: var(--shadow-md);
 }
 
-.area-card.done {
-  background: var(--ac-soft);
+.area-tile:active {
+  transform: scale(0.96);
 }
 
-.area-accent {
-  width: 6px;
-  flex: none;
+.area-tile.done {
+  background: color-mix(in srgb, var(--c) 22%, var(--surface));
+  border-color: var(--c);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--c) 28%, transparent), var(--shadow-sm);
+}
+
+:root[data-theme="dark"] .area-tile {
+  background: color-mix(in srgb, var(--c) 20%, var(--surface));
+  border-color: color-mix(in srgb, var(--c) 34%, var(--bd));
+}
+
+:root[data-theme="dark"] .area-tile.done {
+  background: color-mix(in srgb, var(--c) 32%, var(--surface));
+  border-color: color-mix(in srgb, var(--c) 82%, #ffffff);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--c) 36%, transparent), var(--shadow-sm);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .area-tile {
+    background: color-mix(in srgb, var(--c) 20%, var(--surface));
+    border-color: color-mix(in srgb, var(--c) 34%, var(--bd));
+  }
+  :root:not([data-theme="light"]) .area-tile.done {
+    background: color-mix(in srgb, var(--c) 32%, var(--surface));
+    border-color: color-mix(in srgb, var(--c) 82%, #ffffff);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--c) 36%, transparent), var(--shadow-sm);
+  }
+}
+
+.area-tile-icon {
+  font-size: 28px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.area-tile:has(.area-tile-val) .area-tile-icon {
+  font-size: 24px;
+  transform: translateY(-6px);
+}
+
+.area-tile-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
   background: var(--c);
-}
-
-.area-tick {
-  width: 44px;
-  flex: none;
-  border: 0;
-  background: transparent;
-  font-size: 20px;
-  color: var(--c);
-  display: grid;
-  place-items: center;
-}
-
-.area-open {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  padding: 12px 12px 12px 2px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.area-name {
-  font-weight: 700;
-  font-size: 15px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.area-stat {
-  font-size: 12.5px;
-  color: var(--mut);
-}
-
-.area-card.done .area-stat {
-  color: var(--tx);
-  font-weight: 500;
-}
-
-.area-del {
-  width: 36px;
-  flex: none;
-  border: 0;
-  background: transparent;
-  color: var(--mut);
-  font-size: 18px;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
   line-height: 1;
   display: grid;
   place-items: center;
-  opacity: 0.65;
-  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
 }
 
-.area-del:hover {
-  opacity: 1;
-  color: var(--listen);
-  background: var(--listen-soft);
+.area-tile-val {
+  position: absolute;
+  bottom: 6px;
+  left: 4px;
+  right: 4px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--tx);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+}
+
+.area-tile-add {
+  background: transparent !important;
+  border: 1.5px dashed var(--bd-strong) !important;
+  color: var(--mut);
+  box-shadow: none !important;
+}
+
+.area-tile-add:hover {
+  border-color: var(--ac) !important;
+  color: var(--ac);
+  background: var(--ac-soft) !important;
+}
+
+.area-tile-plus {
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1;
 }
 
 .detail-topbar {

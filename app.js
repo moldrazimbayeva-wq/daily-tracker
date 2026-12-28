@@ -1559,53 +1559,63 @@ function renderHome() {
 
   const hasAreas = state.areas.length > 0;
   $('#areasEmpty').hidden = hasAreas;
-  $('#addAreaBtn').hidden = !hasAreas;
   $('#areasProgress').hidden = !hasAreas;
+  const countMeta = $('#areasCountMeta');
 
   if (!hasAreas) {
+    if (countMeta) countMeta.hidden = true;
     renderStarterPacks();
     $('#areasGrid').innerHTML = '';
   } else {
     const doneCount = state.areas.filter((a) => isDoneOn(activeDay, a.id)).length;
-    $('#areasProgress').textContent = `${doneCount} of ${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'} active ${formatFriendlyDateRef(activeDay)} · showing up counts`;
+    if (countMeta) {
+      countMeta.textContent = `${doneCount}/${state.areas.length} active`;
+      countMeta.hidden = false;
+    }
+    $('#areasProgress').textContent = `${doneCount} of ${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'} active ${formatFriendlyDateRef(activeDay)} · tap any tile for details`;
 
-    const refMon = dateKey(mondayOf(parseDateKeyLocal(activeDay)));
-    const refSun = dateKey(addDays(mondayOf(parseDateKeyLocal(activeDay)), 6));
-
-    $('#areasGrid').innerHTML = state.areas.map((a) => {
-      const done = isDoneOn(activeDay, a.id);
-      const dayEntries = state.entries.filter((e) => e.date === activeDay && e.areaId === a.id);
-      const dayMin = dayEntries.reduce((s, e) => s + (Number(e.min) || 0), 0);
-      const dayMetricVal = a.metric?.enabled ? areaMetricOnDate(a, state.entries, activeDay) : null;
-
-      let dayLabel = 'Tap to open';
-      if (dayMetricVal != null && a.metric?.enabled) {
-        const targetPart = a.metric.target ? ` / ${formatNumberCompact(a.metric.target)}` : '';
-        dayLabel = `${formatNumberCompact(dayMetricVal)}${targetPart} ${a.metric.unit}`;
-      } else if (done) {
-        dayLabel = dayMin
-          ? `${formatMin(dayMin)} ${isViewingToday ? 'today' : ''}`.trim()
-          : (dayEntries.length ? `${dayEntries.length} logged` : (isViewingToday ? 'Done today' : 'Logged'));
+    const formatTileNumeric = (val, unit) => {
+      if (val == null || !Number.isFinite(Number(val))) return '';
+      if (normalizeUnit(unit) === 'min') {
+        const m = Math.round(Number(val));
+        return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ''}` : `${m}m`;
       }
+      return formatNumberCompact(val);
+    };
 
-      const weekDays = areaStats(a.id, refMon, refSun).days;
-      const goalTxt = a.goalDays ? ` · goal ${weekDays}/${a.goalDays}d` : '';
-      const sparkline = renderSparklineSvg(a);
+    const tilesHtml = state.areas.map((a) => {
+      const done = isDoneOn(activeDay, a.id);
+      const dayMetricVal = a.metric?.enabled ? areaMetricOnDate(a, state.entries, activeDay) : null;
+      const tileVal = dayMetricVal != null ? formatTileNumeric(dayMetricVal, a.metric.unit) : '';
       const landed = recentlyLandedAreaIds.has(a.id);
 
-      return `<div class="area-card${done ? ' done' : ''}${landed ? ' lumi-landed' : ''}" style="--c: ${safeColor(a.color)}">
-        <span class="area-accent" aria-hidden="true"></span>
-        <button class="area-tick" type="button" data-tick="${esc(a.id)}" aria-label="${done ? 'Marked active' : 'Mark active'}">${done ? '✓' : '○'}</button>
-        <button class="area-open" type="button" data-open-area="${esc(a.id)}">
-          <div class="area-card-top">
-            <span class="area-name">${a.icon} ${esc(a.name)}</span>
-            ${sparkline}
-          </div>
-          <span class="area-stat">${esc(dayLabel)} · ${esc(weekText(a.id, activeDay))}${esc(goalTxt)}</span>
-        </button>
-        <button class="area-del" type="button" data-delete-area="${esc(a.id)}" aria-label="Remove ${esc(a.name)}" title="Remove focus area">×</button>
-      </div>`;
+      const ariaStatus = dayMetricVal != null && a.metric?.enabled
+        ? `${formatMetricShort(dayMetricVal, a.metric.unit)} logged`
+        : (done ? `active ${formatFriendlyDateRef(activeDay)}` : 'tap to open');
+
+      return `<button
+        class="area-tile${done ? ' done' : ''}${landed ? ' lumi-landed' : ''}"
+        type="button"
+        style="--c: ${safeColor(a.color)}"
+        data-open-area="${esc(a.id)}"
+        title="${esc(a.name)}"
+        aria-label="${esc(`${a.name} — ${ariaStatus}`)}"
+      >
+        ${done ? '<span class="area-tile-check" aria-hidden="true">✓</span>' : ''}
+        <span class="area-tile-icon" aria-hidden="true">${a.icon}</span>
+        ${tileVal ? `<span class="area-tile-val">${esc(tileVal)}</span>` : ''}
+      </button>`;
     }).join('');
+
+    const addTileHtml = `<button
+      class="area-tile area-tile-add"
+      type="button"
+      data-add-area="true"
+      title="New focus area"
+      aria-label="New focus area"
+    ><span class="area-tile-plus" aria-hidden="true">+</span></button>`;
+
+    $('#areasGrid').innerHTML = tilesHtml + addTileHtml;
   }
 
   // Other / Inbox
@@ -2366,7 +2376,6 @@ $('#say').addEventListener('keydown', (e) => {
 
 // Focus area modal triggers & generic numeric tracking controls
 $('#createFirstAreaBtn').addEventListener('click', () => openAreaModal());
-$('#addAreaBtn').addEventListener('click', () => openAreaModal());
 $('#closeAreaModal').addEventListener('click', closeAreaModal);
 $('#cancelAreaModal').addEventListener('click', closeAreaModal);
 $('#areaModal').addEventListener('click', (e) => {
@@ -2568,29 +2577,16 @@ $('#deleteAreaModal').addEventListener('click', (e) => {
   if (e.target === $('#deleteAreaModal')) closeDeleteAreaModal();
 });
 
-// Focus area cards click (tick for selectedDate, open detail, or remove area)
+// Focus area square tiles click (open detail or add new focus area)
 $('#areasGrid').addEventListener('click', (e) => {
-  const delBtn = e.target.closest('[data-delete-area]');
-  if (delBtn) {
-    openDeleteAreaModal(delBtn.dataset.deleteArea);
+  if (e.target.closest('[data-add-area]')) {
+    openAreaModal();
     return;
   }
   const openBtn = e.target.closest('[data-open-area]');
   if (openBtn) {
     openDetail(openBtn.dataset.openArea);
-    return;
   }
-  const tickBtn = e.target.closest('[data-tick]');
-  if (!tickBtn) return;
-  const areaId = tickBtn.dataset.tick;
-  if (hasEntriesOn(selectedDate, areaId)) {
-    openDetail(areaId);
-    return;
-  }
-  const key = `${selectedDate}|${areaId}`;
-  state.ticks[key] = !state.ticks[key];
-  saveState();
-  renderHome();
 });
 
 // Inbox interactions (promote to focus area, move to existing area, delete)
