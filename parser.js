@@ -1766,33 +1766,149 @@ function buildDailySummaryReply(lang, areas, existingTodayEntries) {
  */
 /* ---------------- Gentle "Remind me" Speech & Text Parsing ---------------- */
 
-const TOMORROW_CUE_RE = /\b(?:tomorrow|tmrw|завтра|mañana|morgen|demain)\b/iu;
-const PAST_FORGOT_LOG_RE = /\bforgot\s+to\s+(?:log|add|record|track)\b/iu;
+const TOMORROW_CUE_RE = /(?:^|[^\p{L}])(?:tomorrow|tmrw|завтра|ертең|mañana|morgen|demain|domani)(?![\p{L}])/iu;
+const PAST_FORGOT_LOG_RE = /(?:^|[^\p{L}])(?:forgot\s+to\s+(?:log|add|record|track)|забыл[аи]?\s+(?:записать|добавить|отметить))(?![\p{L}])/iu;
 
-const REMINDER_EXPLICIT_RE = /^(?:(?:please|hey\s+lumi|lumi|also|and)\s+)*(?:(?:for\s+)?(?:tomorrow|today|later(?:\s+today)?|tonight)\s+)?(?:remind\s+me(?:\s+(?:to|about|that))?|don['’]?t(?:\s+let\s+me)?\s+forget(?:\s+(?:to|about))?|do\s+not(?:\s+let\s+me)?\s+forget(?:\s+(?:to|about))?|remember\s+to|note\s+to\s+self(?:\s+to)?:?|need\s+to\s+remember\s+to|напомни(?:\s+мне)?|не\s+заб(?:ыть|удь)|recu[eé]rdame|no\s+olvid(?:ar|es)|erinnere\s+mich(?:\s+daran)?|nicht\s+vergessen|rappelle[- ]moi(?:\s+de)?|ne\s+pas\s+oublier(?:\s+de)?|herinner\s+me(?:\s+(?:eraan|om))?|niet\s+vergeten(?:\s+om)?)\b/iu;
+const REMINDER_POLITE_PREFIX = String.raw`(?:(?:hey\s+lumi|hi\s+lumi|lumi|oh|wait|please|can\s+you|could\s+you|would\s+you|also|and|then|plus|пожалуйста|слушай|луми|и|ещё|еще|а\s+ещё|а\s+еще)[,:\s]+)*`;
+const REMINDER_TEMPORAL_PREFIX = String.raw`(?:(?:for\s+|на\s+|para\s+|für\s+|pour\s+|voor\s+|per\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight|завтра|сегодня|вечером|ертең|бүгін|mañana|hoy|morgen|heute|demain|aujourd['’]?hui|vandaag|domani|oggi)[,:\s]+)?`;
 
-const REMINDER_FUTURE_NEED_RE = /^(?:(?:also|and|lumi)\s+)*(?:(?:tomorrow|later(?:\s+today)?|tonight|завтра|mañana|morgen|demain)\s+(?:i\s+)?(?:need|have|got|gotta|should|must|want)\s+to\b|(?:i\s+)?(?:need|have|got|gotta)\s+to\b.*\b(?:tomorrow|later(?:\s+today)?|tonight|завтра|mañana|morgen|demain)\b|завтра\s+(?:мне\s+)?(?:нужно|надо|необходимо)\b)/iu;
+const REMINDER_EXPLICIT_CORE = String.raw`(?:` +
+  String.raw`(?:(?:set|add|make|create)\s+(?:a\s+)?)?reminders?(?:\s+(?:for\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight))?(?:\s*(?::|—|–|-|\b(?:to|about|that)\b))` +
+  String.raw`|remind\s+me(?:\s+(?:for\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight))?(?:\s*(?:[,:]|\b(?:to|about|that)\b))?` +
+  String.raw`|don['’]?t(?:\s+let\s+me)?\s+forget(?:\s+(?:for\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight))?(?:\s*(?:[,:]|\b(?:to|about|that)\b))?` +
+  String.raw`|do\s+not(?:\s+let\s+me)?\s+forget(?:\s+(?:for\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight))?(?:\s*(?:[,:]|\b(?:to|about|that)\b))?` +
+  String.raw`|remember(?:\s+(?:for\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight))?\s+to` +
+  String.raw`|need\s+to\s+remember\s+to` +
+  String.raw`|(?:(?:leave|make|add)\s+(?:a\s+)?)?note\s+(?:for\s+(?:tomorrow|tmrw|today|later\s+today|tonight)|to\s+self)(?:\s*(?:[,:]|\bto\b))?` +
+  String.raw`|напомни(?:\s+мне)?(?:\s+(?:на\s+)?(?:завтра|сегодня|вечером))?(?:\s*(?:[,:]|что(?:бы)?))?` +
+  String.raw`|напоминание(?:\s+(?:на\s+)?(?:завтра|сегодня))?\s*[:—–-]?` +
+  String.raw`|не\s+(?:дай\s+мне\s+)?заб(?:ыть|удь)(?:\s+(?:завтра|сегодня))?` +
+  String.raw`|заметка\s+(?:на\s+(?:завтра|сегодня)|себе)\s*[:—–-]?` +
+  String.raw`|(?:маған\s+)?(?:ертең\s+)?еске\s+сал(?:у)?(?:\s*[:—–-])?` +
+  String.raw`|ұмытпа(?:йын)?` +
+  String.raw`|recu[eé]rdame(?:\s+(?:para\s+)?(?:mañana|hoy))?(?:\s*(?:[,:]|que|de))?` +
+  String.raw`|recordatorio(?:\s+(?:para\s+)?(?:mañana|hoy))?\s*[:—–-]?` +
+  String.raw`|no\s+(?:me\s+dejes\s+)?olvid(?:ar|es)(?:\s+(?:mañana|hoy))?` +
+  String.raw`|nota\s+para\s+(?:mañana|hoy)\s*[:—–-]?` +
+  String.raw`|erinnere\s+mich(?:\s+(?:morgen|heute))?(?:\s+daran)?(?:\s*[,:])?` +
+  String.raw`|erinnerung(?:\s+(?:für\s+)?(?:morgen|heute))?\s*[:—–-]?` +
+  String.raw`|(?:nicht\s+vergessen|vergiss\s+nicht)(?:\s+(?:morgen|heute))?` +
+  String.raw`|notiz\s+f[uü]r\s+(?:morgen|heute)\s*[:—–-]?` +
+  String.raw`|rappelle[- ]moi(?:\s+(?:demain|aujourd['’]?hui))?(?:\s+(?:de|d['’]|que))?` +
+  String.raw`|rappel(?:\s+(?:pour\s+)?(?:demain|aujourd['’]?hui))?\s*[:—–-]?` +
+  String.raw`|ne\s+(?:me\s+laisse\s+)?pas\s+oublier(?:\s+(?:de|d['’]))?` +
+  String.raw`|note\s+pour\s+(?:demain|aujourd['’]?hui)\s*[:—–-]?` +
+  String.raw`|herinner\s+me(?:\s+er)?(?:\s+(?:morgen|vandaag))?(?:\s+aan)?(?:\s+om)?` +
+  String.raw`|herinnering(?:\s+(?:voor\s+)?(?:morgen|vandaag))?\s*[:—–-]?` +
+  String.raw`|(?:niet\s+vergeten|vergeet\s+niet)(?:\s+om)?` +
+  String.raw`|notitie\s+voor\s+(?:morgen|vandaag)\s*[:—–-]?` +
+  String.raw`|ricordami(?:\s+(?:domani|oggi))?(?:\s+(?:di|che))?` +
+  String.raw`|promemoria(?:\s+(?:per\s+)?(?:domani|oggi))?\s*[:—–-]?` +
+  String.raw`|non\s+(?:farmi\s+)?dimenticare(?:\s+di)?` +
+  String.raw`|nota\s+per\s+(?:domani|oggi)\s*[:—–-]?` +
+  String.raw`)`;
+
+const REMINDER_EXPLICIT_RE = new RegExp(
+  `^${REMINDER_POLITE_PREFIX}${REMINDER_TEMPORAL_PREFIX}${REMINDER_EXPLICIT_CORE}(?![\\p{L}])`,
+  'iu'
+);
+
+const REMINDER_FUTURE_NEED_CORE = String.raw`(?:` +
+  String.raw`(?:tomorrow|tmrw|later\s+today|tonight)[,:\s]+(?:i(?:'ve|\s+have)?\s+)?(?:need|have|got|gotta|should|must|want)\s+to` +
+  String.raw`|(?:tomorrow|tmrw|later\s+today|tonight)[,:\s]+i['’]ve\s+got\s+to` +
+  String.raw`|(?:i(?:'ve|\s+have)?\s+)?(?:need|have|got|gotta|must)\s+to\s+.+?(?:tomorrow|tmrw|later\s+today|tonight)` +
+  String.raw`|завтра[,:\s]+(?:мне\s+)?(?:нужно|надо|необходимо|я\s+долж(?:ен|на))` +
+  String.raw`|(?:мне\s+)?(?:нужно|надо|необходимо)\s+.+?завтра` +
+  String.raw`|ертең[,:\s]+.+?керек` +
+  String.raw`|mañana[,:\s]+(?:tengo\s+que|necesito|debo)` +
+  String.raw`|morgen[,:\s]+(?:muss\s+ich|moet\s+ik)` +
+  String.raw`|demain[,:\s]+(?:je\s+dois|il\s+faut\s+que\s+je)` +
+  String.raw`|domani[,:\s]+devo` +
+  String.raw`)`;
+
+const REMINDER_FUTURE_NEED_RE = new RegExp(
+  `^${REMINDER_POLITE_PREFIX}${REMINDER_FUTURE_NEED_CORE}(?![\\p{L}])`,
+  'iu'
+);
+
+// Matches a conjunction/comma boundary right before an embedded reminder clause in a mixed sentence
+const EMBEDDED_REMINDER_SPLIT_RE = new RegExp(
+  `(?:,\\s*(?:(?:and|also|then|plus|и|а)\\s+)?|\\s+(?:and\\s+(?:also\\s+)?|then\\s+|also\\s+|plus\\s+|и\\s+(?:ещё\\s+|еще\\s+)?|а\\s+(?:ещё\\s+|еще\\s+)?|потом\\s+))(?=(?:(?:please|can\\s+you|could\\s+you|would\\s+you|lumi|hey\\s+lumi)[,:\\s]+)*(?:${REMINDER_TEMPORAL_PREFIX}${REMINDER_EXPLICIT_CORE}|${REMINDER_FUTURE_NEED_CORE})(?![\\p{L}]))`,
+  'giu'
+);
+
+// Matches a conjunction/comma boundary inside a reminder right before a clear completed-habit clause
+const EMBEDDED_HABIT_AFTER_REMINDER_RE =
+  /(?:,\s*(?:(?:and|also|then)\s+)?|\s+(?:and\s+(?:also\s+)?|also\s+))(?=(?:(?:i|we)\s+(?:just\s+|also\s+)?(?:did|went|finished|completed|worked|studied|learned|read|wrote|ran|walked|jogged|swam|cooked|cleaned|played|meditated|lifted|stretched|trained|exercised|weighed)|did\s+\d+|я\s+(?:сделал[аи]?|занимал[асьи]+|позанимал[асьи]+|работал[аи]?|бегал[аи]?|читал[аи]?))(?![\p{L}]))/giu;
+
+function splitReminderSegments(text) {
+  let s = String(text || '').trim();
+  if (!s) return [];
+
+  // 1. Split on strong sentence / pause boundaries first (preserving commas inside "Tomorrow, I need to...")
+  const normalized = s.replace(/\.{2,}|…|\s+[—–]\s+/g, '\n');
+  const sentences = normalized
+    .split(/(?:\.(?=\s|$)|!(?=\s|$)|\?(?=\s|$)|;|\n)+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const segments = [];
+  for (const sentence of sentences) {
+    // 2. Split right before any embedded reminder clause in a mixed sentence
+    const parts = sentence
+      .split(EMBEDDED_REMINDER_SPLIT_RE)
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    for (const part of parts) {
+      // 3. If a reminder comes first and a completed habit follows (", and I did 30 min yoga"), split before the habit
+      const looksReminder = REMINDER_EXPLICIT_RE.test(part) || REMINDER_FUTURE_NEED_RE.test(part);
+      if (looksReminder) {
+        const subParts = part
+          .split(EMBEDDED_HABIT_AFTER_REMINDER_RE)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        segments.push(...subParts);
+      } else {
+        segments.push(part);
+      }
+    }
+  }
+
+  return segments;
+}
 
 function cleanReminderText(rawClause) {
   let s = String(rawClause || '').trim();
-  // Strip polite / addressing lead-ins
-  s = s.replace(/^(?:hey\s+lumi|lumi|please|can\s+you|could\s+you|also|and)[,:\s]+/iu, '').trim();
+  // Strip polite / addressing lead-ins (may repeat, e.g., "Hey Lumi, please can you...")
+  const politeLead = /^(?:hey\s+lumi|hi\s+lumi|lumi|oh|wait|please|can\s+you|could\s+you|would\s+you|also|and|then|plus|пожалуйста|слушай|луми|и|ещё|еще|а\s+ещё|а\s+еще)[,:\s]+/iu;
+  for (let i = 0; i < 4; i++) {
+    const next = s.replace(politeLead, '').trim();
+    if (next === s) break;
+    s = next;
+  }
   // Strip leading temporal words ("tomorrow", "for tomorrow", "today", "later today", "tonight")
-  s = s.replace(/^(?:for\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight|завтра|сегодня|mañana|morgen|demain)[,:\s]+/iu, '').trim();
+  s = s.replace(/^(?:for\s+|на\s+|para\s+|für\s+|pour\s+|voor\s+|per\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight|завтра|сегодня|вечером|ертең|бүгін|mañana|hoy|morgen|heute|demain|aujourd['’]?hui|vandaag|domani|oggi)[,:\s]+/iu, '').trim();
   // Strip explicit reminder trigger phrase
-  s = s.replace(/^(?:remind\s+me(?:\s+(?:tomorrow|today|later|tonight))?(?:\s+(?:to|about|that))?|don['’]?t(?:\s+let\s+me)?\s+forget(?:\s+(?:to|about))?|do\s+not(?:\s+let\s+me)?\s+forget(?:\s+(?:to|about))?|remember\s+to|note\s+to\s+self(?:\s+to)?:?|need\s+to\s+remember\s+to|напомни(?:\s+мне)?(?:\s+завтра)?|не\s+заб(?:ыть|удь)|recu[eé]rdame(?:\s+que)?|no\s+olvid(?:ar|es)|erinnere\s+mich(?:\s+daran)?|nicht\s+vergessen|rappelle[- ]moi(?:\s+de)?|ne\s+pas\s+oublier(?:\s+de)?|herinner\s+me(?:\s+(?:eraan|om))?|niet\s+vergeten(?:\s+om)?)\s+/iu, '').trim();
-  // Strip "I need to / I have to / tomorrow I need to" lead-ins
-  s = s.replace(/^(?:(?:i\s+)?(?:need|have|got|gotta|should|must)\s+to|мне\s+(?:нужно|надо|необходимо)|нужно|надо)\s+/iu, '').trim();
+  const explicitLead = new RegExp(`^${REMINDER_EXPLICIT_CORE}[,:\\s—–-]*`, 'iu');
+  s = s.replace(explicitLead, '').trim();
+  // Strip any second temporal word right after the trigger ("remind me tomorrow, to ..." -> "to ...")
+  s = s.replace(/^(?:(?:for\s+|на\s+)?(?:tomorrow|tmrw|today|later\s+today|later|tonight|завтра|сегодня|вечером|ертең|mañana|morgen|demain|domani)[,:\s]+)?(?:to|about|that|что(?:бы)?|que|de|d['’]|om|di)\s+/iu, '').trim();
+  // Strip "I need to / I have to / I've got to / tomorrow I need to" lead-ins
+  s = s.replace(/^(?:(?:i['’]ve\s+got\s+to)|(?:i\s+)?(?:need|have|got|gotta|should|must|want)\s+to|мне\s+(?:нужно|надо|необходимо)|я\s+долж(?:ен|на)|нужно|надо|tengo\s+que|necesito|debo|muss\s+ich|moet\s+ik|je\s+dois|il\s+faut\s+que\s+je|devo)\s+/iu, '').trim();
   // Strip trailing temporal words ("tomorrow", "for tomorrow", "today", "later today", "tonight")
-  s = s.replace(/\s+(?:for\s+)?(?:tomorrow|tmrw|today|later\s+today|tonight|завтра|сегодня|mañana|morgen|demain)\s*[.!?]*$/iu, '').trim();
-  // Strip trailing punctuation
-  s = s.replace(/^[.,;:!?\-\s]+|[.,;:!?\s]+$/g, '').trim();
+  s = s.replace(/\s+(?:for\s+|на\s+|para\s+|für\s+|pour\s+|voor\s+|per\s+)?(?:tomorrow|tmrw|today|later\s+today|tonight|завтра|сегодня|вечером|ертең|mañana|morgen|demain|domani)\s*[.!?]*$/iu, '').trim();
+  // Strip Kazakh trailing "керек" after temporal lead-in if present
+  s = s.replace(/\s+керек\s*[.!?]*$/iu, '').trim();
+  // Strip leading/trailing punctuation
+  s = s.replace(/^[.,;:!?\-—–\s]+|[.,;:!?\s]+$/g, '').trim();
   if (!s) return '';
   return (s.charAt(0).toUpperCase() + s.slice(1)).slice(0, 140);
 }
 
 /**
- * Extracts gentle reminders ("Remind me to...", "Tomorrow I need to...", "Don't forget to...")
+ * Extracts gentle reminders ("Remind me to...", "Remind me tomorrow to...", "Reminder: ...",
+ * "Tomorrow I need to...", "Don't let me forget to...", "Note for tomorrow...")
  * from natural speech/text, returning reminders and any remaining completed-habit transcript.
  */
 export function extractRemindersLocal(transcript, options = {}) {
@@ -1802,13 +1918,12 @@ export function extractRemindersLocal(transcript, options = {}) {
   const todayKey = options.todayDate || formatDateKeyLocal(new Date());
   const tomorrowKey = shiftDateKey(todayKey, 1);
 
-  // Split on natural clause boundaries while keeping each clause intact
-  const clauses = splitClauses(stripped);
+  const segments = splitReminderSegments(stripped);
   const reminders = [];
   const kept = [];
 
-  for (const clause of clauses) {
-    const trimmed = clause.trim();
+  for (const seg of segments) {
+    const trimmed = seg.trim();
     if (!trimmed) continue;
 
     if (PAST_FORGOT_LOG_RE.test(trimmed)) {
@@ -1842,10 +1957,11 @@ export function hasTaskIntent(transcript, areas = [], existingTodayEntries = [])
   const { text: stripped } = stripTriggerWord(transcript);
   if (!stripped) return false;
   if (SUMMARY_QUERY_RE.test(stripped) && extractDuration(stripped) == null) return false;
-  if (FEELING_EXCLUSION_RE.test(stripped) && extractDuration(stripped) == null && extractNumericMetric(stripped, areas) == null) return false;
 
-  // 0. Gentle reminder intent ("Remind me to...", "Tomorrow I need to...", "Don't forget to...")
+  // 0. Gentle reminder intent ("Remind me to...", "Tomorrow I need to...", "Reminder: ...", "Note for tomorrow...")
   if (extractRemindersLocal(stripped).reminders.length > 0) return true;
+
+  if (FEELING_EXCLUSION_RE.test(stripped) && extractDuration(stripped) == null && extractNumericMetric(stripped, areas) == null) return false;
 
   // 1. Explicit duration, body weight, or generic numeric metric is a strong task/update signal
   if (
@@ -2089,7 +2205,7 @@ Return ONLY a single valid JSON object (no markdown fences, no extra text) with 
   "lang": "2-letter ISO language code of the user's message, e.g. en, ru, kk, nl, es, de, fr",
   "energy": "low" | "steady" | "high" | null,
   "suggestedAreas": ${isColdStart ? '[ /* 2-4 clean focus area objects: { "name", "icon", "description", "goalDays": 3-5, "metric": { "enabled": boolean, "unit": string, "mode": "sum"|"latest", "target": number|null } } */ ]' : '[]'},
-  "reminders": [ /* optional gentle reminders ONLY for future/to-do requests like "Remind me to...", "Tomorrow I need to...", "Don't forget to...": { "text": "concise reminder", "date": "${todayKey}" | "${tomorrowKey}" } */ ],
+  "reminders": [ /* gentle reminders for future/to-do requests ("Remind me to...", "Remind me tomorrow to...", "Reminder: ...", "Tomorrow I need to...", "Tomorrow I have to...", "Don't let me forget to...", "Note for tomorrow...", and equivalents in any language): { "text": "concise reminder", "date": "${todayKey}" | "${tomorrowKey}" } */ ],
   "operations": [ ...tracker operations ONLY for real completed tasks/activities or updates/deletes, otherwise []... ]
 }
 
@@ -2107,7 +2223,14 @@ EMOTION RULES:
 - "happy": confirming logged tasks or saved reminders.
 
 STRICT TASK, REMINDER, NUMERIC & TEMPORAL RULES:
-- GENTLE REMINDERS: Phrases like "Remind me to...", "Tomorrow I need to...", "Don't forget to...", "Remember to..." MUST go into "reminders" (set "date" to "${tomorrowKey}" if they mention tomorrow, otherwise "${todayKey}") — NEVER put uncompleted reminders into "operations" as completed habits.
+- GENTLE REMINDERS: Any request to remember or do something later — including "Remind me to...", "Remind me tomorrow to...", "Reminder: ...", "Tomorrow I need to...", "Tomorrow I have to...", "Don't let me forget to...", "Don't forget to...", "Note for tomorrow...", "Remember to...", or equivalents in any language (Russian "Напомни...", "Завтра мне нужно...", Spanish "Recuérdame...", German "Erinnere mich...", French "Rappelle-moi...", Dutch "Herinner me...", Italian "Ricordami...", Kazakh "Еске сал...") — MUST go into "reminders":
+  * Set "date" to "${tomorrowKey}" if tomorrow is mentioned, otherwise "${todayKey}".
+  * Strip the trigger phrase so "text" is clean and concise (e.g. "Buy groceries", "Call mom").
+  * NEVER put uncompleted reminders into "operations" as completed habits.
+- MIXED SENTENCES: If a message contains BOTH a completed habit AND a reminder, split them cleanly into BOTH "operations" AND "reminders":
+  * Example 1: "Remind me tomorrow to buy groceries" -> "operations": [], "reminders": [{"text": "Buy groceries", "date": "${tomorrowKey}"}]
+  * Example 2: "Did 45 minutes at the gym, and remind me tomorrow to buy groceries" -> "operations": [{"action":"add",...gym, "min":45...}], "reminders": [{"text": "Buy groceries", "date": "${tomorrowKey}"}]
+  * Example 3: "Did 30 min Italian study and remind me to call mom" -> "operations": [{"action":"add",...Italian study, "min":30...}], "reminders": [{"text": "Call mom", "date": "${todayKey}"}]
 - ONLY add items to "operations" when the user reports a completed activity/task OR corrects/updates/deletes an existing logged entry.
 - For pure conversation, feelings ("I'm tired"), compliments, or questions, return "operations": [] and "reminders": [].
 - Temporal routing: default "date" is "${activeKey}". If the user mentions "yesterday", "last night", "2 days ago", or a past weekday, set "date" to the exact YYYY-MM-DD relative to TODAY'S DATE ${todayKey} and gently confirm that date in "reply".
@@ -2130,12 +2253,125 @@ USER MESSAGE:
 ${transcript}`;
 }
 
+function normalizeReminderDate(rawDate, rawBucket, textHint, todayKey, tomorrowKey) {
+  const d = String(rawDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+  const combined = `${d} ${String(rawBucket || '')}`.trim();
+  if (TOMORROW_CUE_RE.test(combined)) return tomorrowKey;
+  if (/\b(?:today|сегодня|бүгін|hoy|heute|vandaag|oggi)\b/iu.test(combined)) return todayKey;
+  if (textHint && TOMORROW_CUE_RE.test(textHint)) return tomorrowKey;
+  return todayKey;
+}
+
+function normalizeAiRemindersList(rawReminders, todayKey, tomorrowKey) {
+  const list = Array.isArray(rawReminders)
+    ? rawReminders
+    : (rawReminders && typeof rawReminders === 'object' ? [rawReminders] : (typeof rawReminders === 'string' && rawReminders.trim() ? [rawReminders] : []));
+
+  const out = [];
+  for (const item of list) {
+    if (out.length >= 6) break;
+    if (typeof item === 'string') {
+      const cleaned = cleanReminderText(item) || item.trim().slice(0, 140);
+      if (!cleaned) continue;
+      out.push({
+        text: cleaned,
+        date: TOMORROW_CUE_RE.test(item) ? tomorrowKey : todayKey
+      });
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const rawText = item.text ?? item.title ?? item.task ?? item.content ?? item.label ?? '';
+    const trimmed = String(rawText).trim();
+    if (!trimmed) continue;
+    const rawDate = item.date ?? item.dueDate ?? item.targetDate ?? item.when ?? '';
+    const rawBucket = item.bucket ?? item.day ?? '';
+    const date = normalizeReminderDate(rawDate, rawBucket, trimmed, todayKey, tomorrowKey);
+    const strippedText = (REMINDER_EXPLICIT_RE.test(trimmed) || REMINDER_FUTURE_NEED_RE.test(trimmed))
+      ? (cleanReminderText(trimmed) || trimmed)
+      : trimmed;
+    out.push({
+      text: strippedText.slice(0, 140),
+      date
+    });
+  }
+  return out;
+}
+
+function normalizeReminderCompare(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Reconciles an AI companion response against deterministic local reminder detection so
+ * clear reminder phrases ("Remind me tomorrow to...", "Note for tomorrow...", mixed sentences)
+ * are never dropped or accidentally logged as completed habits in AI mode.
+ */
+export function reconcileAiReminders(aiResp, transcript, options = {}) {
+  if (!aiResp || typeof aiResp !== 'object') return aiResp;
+  const todayKey = options.todayDate || formatDateKeyLocal(new Date());
+  const local = extractRemindersLocal(transcript, { todayDate: todayKey });
+  const existingReminders = Array.isArray(aiResp.reminders) ? [...aiResp.reminders] : [];
+  const operations = Array.isArray(aiResp.operations) ? [...aiResp.operations] : [];
+
+  if (!local.reminders.length && !existingReminders.length) {
+    return { ...aiResp, reminders: existingReminders, operations };
+  }
+
+  let addedMissing = false;
+  for (const loc of local.reminders) {
+    const locNorm = normalizeReminderCompare(loc.text);
+    const alreadyPresent = existingReminders.some((r) => {
+      const rNorm = normalizeReminderCompare(r.text);
+      return rNorm === locNorm || (locNorm.length >= 4 && (rNorm.includes(locNorm) || locNorm.includes(rNorm)));
+    });
+    if (!alreadyPresent) {
+      existingReminders.push({ text: loc.text, date: loc.date });
+      addedMissing = true;
+    }
+  }
+
+  // Strip any false-positive "add" operation that actually duplicates a reminder instead of a completed habit
+  const remNorms = existingReminders.map((r) => normalizeReminderCompare(r.text)).filter(Boolean);
+  const filteredOps = operations.filter((op) => {
+    if (op.action !== 'add') return true;
+    const opRaw = String(op.text || '').trim();
+    if (!opRaw) return true;
+    if (REMINDER_EXPLICIT_RE.test(opRaw) || REMINDER_FUTURE_NEED_RE.test(opRaw)) return false;
+    const opNorm = normalizeReminderCompare(opRaw);
+    const opCleanedNorm = normalizeReminderCompare(cleanReminderText(opRaw));
+    const matchesReminder = remNorms.some((rn) =>
+      rn && (opNorm === rn || opCleanedNorm === rn)
+    );
+    // Keep only if it has an explicit completed-habit signal (duration or numeric metric)
+    if (matchesReminder && op.min == null && op.metricValue == null && op.kg == null) {
+      return false;
+    }
+    return true;
+  });
+
+  const mood = addedMissing && aiResp.mood === 'chat' ? 'happy' : aiResp.mood;
+
+  return {
+    ...aiResp,
+    mood,
+    reminders: existingReminders.slice(0, 6),
+    operations: filteredOps,
+    remindersAugmented: addedMissing
+  };
+}
+
 export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntries = [], options = {}) {
   const cleaned = String(rawText || '').replace(/```json|```/gi, '').trim();
   const objStart = cleaned.indexOf('{');
   const objEnd = cleaned.lastIndexOf('}');
   const arrStart = cleaned.indexOf('[');
   const todayKey = options.todayDate || formatDateKeyLocal(new Date());
+  const tomorrowKey = shiftDateKey(todayKey, 1);
 
   if (objStart >= 0 && objEnd > objStart && (arrStart < 0 || objStart < arrStart)) {
     const parsed = JSON.parse(cleaned.slice(objStart, objEnd + 1));
@@ -2143,15 +2379,8 @@ export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntri
     const operations = opsRaw.length
       ? parseAiOperations(JSON.stringify(opsRaw), areas, existingTodayEntries, options)
       : [];
-    const reminders = Array.isArray(parsed.reminders)
-      ? parsed.reminders
-          .filter((r) => r && typeof r === 'object' && typeof r.text === 'string' && r.text.trim())
-          .slice(0, 6)
-          .map((r) => ({
-            text: String(r.text).trim().slice(0, 140),
-            date: /^\d{4}-\d{2}-\d{2}$/.test(String(r.date || '')) ? String(r.date) : todayKey
-          }))
-      : [];
+    const rawRemSource = parsed.reminders ?? parsed.reminder ?? [];
+    const reminders = normalizeAiRemindersList(rawRemSource, todayKey, tomorrowKey);
     const mood = ['blush', 'joy', 'comfort', 'happy', 'chat'].includes(parsed.mood)
       ? parsed.mood
       : (operations.length || reminders.length ? 'happy' : 'chat');
@@ -2168,7 +2397,7 @@ export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntri
             const targetNum = m?.target != null && m.target !== '' ? Number(m.target) : null;
             return {
               name: String(a.name).trim().slice(0, 40),
-              icon: String(a.icon || '✨').replace(/[<>&"']/g, '').trim().slice(0, 8) || '✨',
+              icon: String(a.icon || '✨').replace(/[<>&"']/g, '').trim().slice(0, 14) || '✨',
               color: palette[idx % palette.length],
               description: String(a.description || '').trim().slice(0, 160),
               goalDays: Math.max(0, Math.min(7, parseInt(a.goalDays, 10) || 3)),
@@ -2185,7 +2414,7 @@ export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntri
           })
       : [];
 
-    return {
+    const resp = {
       reply: parsed.reply ? String(parsed.reply).trim() : null,
       mood,
       lang: typeof parsed.lang === 'string' ? parsed.lang.slice(0, 5).toLowerCase() : detectLanguage(parsed.reply || ''),
@@ -2194,16 +2423,18 @@ export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntri
       reminders,
       operations
     };
+    return options.transcript ? reconcileAiReminders(resp, options.transcript, options) : resp;
   }
 
   const operations = parseAiOperations(cleaned, areas, existingTodayEntries, options);
-  return { reply: null, mood: 'happy', lang: 'en', energy: null, suggestedAreas: [], reminders: [], operations };
+  const fallbackResp = { reply: null, mood: 'happy', lang: 'en', energy: null, suggestedAreas: [], reminders: [], operations };
+  return options.transcript ? reconcileAiReminders(fallbackResp, options.transcript, options) : fallbackResp;
 }
 
 export async function askLumiWithAI(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch, options = {}) {
   if (!apiKey) return null;
   const { text: stripped } = stripTriggerWord(transcript);
-  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', energy: null, suggestedAreas: [], operations: [] };
+  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', energy: null, suggestedAreas: [], reminders: [], operations: [] };
 
   const prompt = buildCompanionAiPrompt(stripped, areas, existingTodayEntries, options);
   const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
@@ -2234,7 +2465,7 @@ export async function askLumiWithAI(transcript, areas, existingTodayEntries, api
 
   const data = await res.json();
   const rawText = (data.content || []).map(c => c.text || '').join('');
-  return parseAiCompanionResponse(rawText, areas, existingTodayEntries, options);
+  return parseAiCompanionResponse(rawText, areas, existingTodayEntries, { ...options, transcript: stripped });
 }
 
 export const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
@@ -2246,7 +2477,7 @@ export const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash
 export async function askLumiWithGemini(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch, options = {}) {
   if (!apiKey) return null;
   const { text: stripped } = stripTriggerWord(transcript);
-  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', energy: null, suggestedAreas: [], operations: [] };
+  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', energy: null, suggestedAreas: [], reminders: [], operations: [] };
 
   const prompt = buildCompanionAiPrompt(stripped, areas, existingTodayEntries, options);
   let lastErr = null;
@@ -2271,7 +2502,7 @@ export async function askLumiWithGemini(transcript, areas, existingTodayEntries,
       const rawText = (data.candidates?.[0]?.content?.parts || [])
         .map(p => p.text || '')
         .join('');
-      return parseAiCompanionResponse(rawText, areas, existingTodayEntries, options);
+      return parseAiCompanionResponse(rawText, areas, existingTodayEntries, { ...options, transcript: stripped });
     }
 
     let detail = `HTTP ${res.status}`;

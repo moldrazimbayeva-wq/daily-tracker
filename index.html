@@ -433,10 +433,20 @@
         </div>
         <div class="form-group">
           <label for="newAreaIcon">Icon</label>
-          <div class="form-row">
-            <input class="field" id="newAreaIcon" type="text" maxlength="8" value="✨" style="width: 64px; text-align: center; font-size: 20px;">
-            <div class="emoji-grid" id="emojiGrid"></div>
+          <div class="icon-input-bar">
+            <span class="icon-preview-badge" id="areaIconPreview" aria-hidden="true">✨</span>
+            <input
+              class="field icon-custom-input"
+              id="newAreaIcon"
+              type="text"
+              maxlength="14"
+              value="✨"
+              placeholder="Custom emoji"
+              aria-label="Custom icon or emoji"
+            >
+            <span class="sub icon-input-hint">Pick below or paste any emoji</span>
           </div>
+          <div class="emoji-picker-scroll" id="emojiGrid" role="group" aria-label="Curated icon picker"></div>
         </div>
         <div class="form-group">
           <label>Colour</label>

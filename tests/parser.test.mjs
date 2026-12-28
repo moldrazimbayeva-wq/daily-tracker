@@ -619,6 +619,217 @@ test('gentle reminder extraction captures Today/Tomorrow reminders without loggi
   assert.equal(parsedAi.reminders[0].date, '2026-12-29');
 });
 
+test('reminder trigger phrases, mixed sentences, and multilingual reminders work in Smart Local mode', () => {
+  const opts = { todayDate: '2026-12-28', activeDate: '2026-12-28' };
+
+  // 1. Exact prompt example: "Remind me tomorrow to buy groceries"
+  const buy = extractRemindersLocal('Remind me tomorrow to buy groceries', opts);
+  assert.equal(buy.reminders.length, 1);
+  assert.equal(buy.reminders[0].text, 'Buy groceries');
+  assert.equal(buy.reminders[0].date, '2026-12-29');
+  assert.equal(buy.remainingTranscript, '');
+
+  // 2. Exact prompt example: "Did 30 min Italian study and remind me to call mom"
+  const mixed1 = extractRemindersLocal('Did 30 min Italian study and remind me to call mom', opts);
+  assert.equal(mixed1.reminders.length, 1);
+  assert.equal(mixed1.reminders[0].text, 'Call mom');
+  assert.equal(mixed1.reminders[0].date, '2026-12-28');
+  const ops1 = parseTranscriptLocal(mixed1.remainingTranscript, USER_AREAS, [], opts);
+  assert.equal(ops1.length, 1);
+  assert.equal(ops1[0].areaId, 'area_study');
+  assert.equal(ops1[0].min, 30);
+
+  // 3. Exact prompt example: "Did 45 minutes at the gym, and remind me tomorrow to buy groceries"
+  const mixed2 = extractRemindersLocal('Did 45 minutes at the gym, and remind me tomorrow to buy groceries', opts);
+  assert.equal(mixed2.reminders.length, 1);
+  assert.equal(mixed2.reminders[0].text, 'Buy groceries');
+  assert.equal(mixed2.reminders[0].date, '2026-12-29');
+  const ops2 = parseTranscriptLocal(mixed2.remainingTranscript, USER_AREAS, [], opts);
+  assert.equal(ops2.length, 1);
+  assert.equal(ops2[0].areaId, 'area_fit');
+  assert.equal(ops2[0].min, 45);
+
+  // 4. All requested English trigger phrasings
+  const cases = [
+    ['Reminder: pay electricity bill', 'Pay electricity bill', '2026-12-28'],
+    ['Reminder for tomorrow: renew passport', 'Renew passport', '2026-12-29'],
+    ['Tomorrow I have to email Sarah', 'Email Sarah', '2026-12-29'],
+    ['Tomorrow, I need to buy groceries', 'Buy groceries', '2026-12-29'],
+    ["Don't let me forget to take vitamins", 'Take vitamins', '2026-12-28'],
+    ['Note for tomorrow: call the dentist', 'Call the dentist', '2026-12-29'],
+    ['Can you remind me tomorrow to water plants?', 'Water plants', '2026-12-29'],
+    ['Remind me to buy milk and eggs', 'Buy milk and eggs', '2026-12-28']
+  ];
+  for (const [input, expectedText, expectedDate] of cases) {
+    const res = extractRemindersLocal(input, opts);
+    assert.equal(res.reminders.length, 1, `Expected 1 reminder for "${input}"`);
+    assert.equal(res.reminders[0].text, expectedText, `Text mismatch for "${input}"`);
+    assert.equal(res.reminders[0].date, expectedDate, `Date mismatch for "${input}"`);
+    assert.equal(res.remainingTranscript, '', `Unexpected remainingTranscript for "${input}": "${res.remainingTranscript}"`);
+  }
+
+  // 5. Multilingual reminder triggers (Unicode-safe)
+  const ru1 = extractRemindersLocal('Напомни мне завтра купить продукты', opts);
+  assert.equal(ru1.reminders.length, 1);
+  assert.equal(ru1.reminders[0].text, 'Купить продукты');
+  assert.equal(ru1.reminders[0].date, '2026-12-29');
+
+  const ru2 = extractRemindersLocal('Завтра мне нужно позвонить маме', opts);
+  assert.equal(ru2.reminders.length, 1);
+  assert.equal(ru2.reminders[0].text, 'Позвонить маме');
+  assert.equal(ru2.reminders[0].date, '2026-12-29');
+
+  const es = extractRemindersLocal('Recuérdame mañana comprar pan', opts);
+  assert.equal(es.reminders.length, 1);
+  assert.equal(es.reminders[0].text, 'Comprar pan');
+  assert.equal(es.reminders[0].date, '2026-12-29');
+
+  const nl = extractRemindersLocal('Herinner me morgen om boodschappen te doen', opts);
+  assert.equal(nl.reminders.length, 1);
+  assert.equal(nl.reminders[0].date, '2026-12-29');
+
+  const it = extractRemindersLocal('Ricordami domani di chiamare mamma', opts);
+  assert.equal(it.reminders.length, 1);
+  assert.equal(it.reminders[0].text, 'Chiamare mamma');
+  assert.equal(it.reminders[0].date, '2026-12-29');
+});
+
+test('AI mode handles single reminders, mixed habit+reminders, flexible formats, and missed-reminder reconciliation', async () => {
+  const opts = { todayDate: '2026-12-28', activeDate: '2026-12-28' };
+
+  // 1. Gemini mode: "Remind me tomorrow to buy groceries"
+  const geminiFetch1 = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              reply: 'Got it — I tucked "Buy groceries" into Remind me for tomorrow.',
+              mood: 'happy',
+              lang: 'en',
+              energy: null,
+              reminders: [{ text: 'Buy groceries', date: 'tomorrow' }],
+              operations: []
+            })
+          }]
+        }
+      }]
+    })
+  });
+
+  const resp1 = await askLumiUnified({
+    transcript: 'Remind me tomorrow to buy groceries',
+    areas: USER_AREAS,
+    existingEntries: [],
+    activeDate: '2026-12-28',
+    todayDate: '2026-12-28',
+    provider: 'gemini',
+    geminiKey: 'test-key',
+    fetchImpl: geminiFetch1
+  });
+  assert.equal(resp1.operations.length, 0);
+  assert.equal(resp1.reminders.length, 1);
+  assert.equal(resp1.reminders[0].text, 'Buy groceries');
+  assert.equal(resp1.reminders[0].date, '2026-12-29');
+
+  // 2. Claude mode: "Did 30 min Italian study and remind me to call mom"
+  const claudeFetch2 = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      content: [{
+        text: JSON.stringify({
+          reply: 'Logged 30 min of Italian study and added Call mom to Remind me for today!',
+          mood: 'happy',
+          lang: 'en',
+          energy: null,
+          reminders: [{ text: 'Call mom', date: '2026-12-28' }],
+          operations: [{
+            action: 'add',
+            targetId: null,
+            areaId: 'area_study',
+            date: '2026-12-28',
+            text: 'Italian study',
+            min: 30,
+            metricValue: 30,
+            metricUnit: 'min',
+            kg: null,
+            note: null
+          }]
+        })
+      }]
+    })
+  });
+
+  const resp2 = await askLumiUnified({
+    transcript: 'Did 30 min Italian study and remind me to call mom',
+    areas: USER_AREAS,
+    existingEntries: [],
+    activeDate: '2026-12-28',
+    todayDate: '2026-12-28',
+    provider: 'anthropic',
+    anthropicKey: 'sk-ant-test',
+    fetchImpl: claudeFetch2
+  });
+  assert.equal(resp2.operations.length, 1);
+  assert.equal(resp2.operations[0].areaId, 'area_study');
+  assert.equal(resp2.operations[0].min, 30);
+  assert.equal(resp2.reminders.length, 1);
+  assert.equal(resp2.reminders[0].text, 'Call mom');
+  assert.equal(resp2.reminders[0].date, '2026-12-28');
+
+  // 3. Safety-net reconciliation: if AI forgets reminders[] and puts reminder into operations[] instead
+  const sloppyAiFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              reply: 'Saved your study session!',
+              mood: 'happy',
+              lang: 'en',
+              energy: null,
+              reminders: [],
+              operations: [
+                { action: 'add', targetId: null, areaId: 'area_study', date: '2026-12-28', text: 'Italian study', min: 30, kg: null },
+                { action: 'add', targetId: null, areaId: INBOX_ID, date: '2026-12-28', text: 'Call mom', min: null, kg: null }
+              ]
+            })
+          }]
+        }
+      }]
+    })
+  });
+
+  const resp3 = await askLumiUnified({
+    transcript: 'Did 30 min Italian study and remind me to call mom',
+    areas: USER_AREAS,
+    existingEntries: [],
+    activeDate: '2026-12-28',
+    todayDate: '2026-12-28',
+    provider: 'gemini',
+    geminiKey: 'test-key',
+    fetchImpl: sloppyAiFetch
+  });
+  assert.equal(resp3.operations.length, 1);
+  assert.equal(resp3.operations[0].text, 'Italian study');
+  assert.equal(resp3.reminders.length, 1);
+  assert.equal(resp3.reminders[0].text, 'Call mom');
+  assert.equal(resp3.reminders[0].date, '2026-12-28');
+  assert.equal(resp3.remindersAugmented, true);
+
+  // 4. Prompt contains explicit trigger phrases and mixed-sentence examples
+  const prompt = buildCompanionAiPrompt('Note for tomorrow: buy groceries', USER_AREAS, [], opts);
+  assert.match(prompt, /Remind me tomorrow to/i);
+  assert.match(prompt, /Note for tomorrow/i);
+  assert.match(prompt, /MIXED SENTENCES/i);
+});
+
+
 
 
 

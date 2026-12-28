@@ -150,7 +150,7 @@ export async function callTrialProxy(prompt, {
 
   const data = await res.json();
   if (typeof data?.text === 'string') return data.text;
-  if (typeof data?.reply === 'string' || Array.isArray(data?.operations)) {
+  if (typeof data?.reply === 'string' || Array.isArray(data?.operations) || Array.isArray(data?.reminders)) {
     return JSON.stringify(data);
   }
   if (data?.candidates?.[0]?.content?.parts) {
@@ -248,7 +248,7 @@ export async function askLumiUnified({
 
   const { text: stripped } = stripTriggerWord(transcript);
   if (!stripped) {
-    return { reply: null, mood: 'chat', lang: 'en', energy: null, suggestedAreas: [], operations: [] };
+    return { reply: null, mood: 'chat', lang: 'en', energy: null, suggestedAreas: [], reminders: [], operations: [] };
   }
 
   const prompt = buildCompanionAiPrompt(stripped, areas, existingEntries, { activeDate, todayDate });
@@ -273,7 +273,7 @@ export async function askLumiUnified({
     return null;
   }
 
-  return parseAiCompanionResponse(rawText, areas, existingEntries, { activeDate, todayDate });
+  return parseAiCompanionResponse(rawText, areas, existingEntries, { activeDate, todayDate, transcript: stripped });
 }
 
 /**

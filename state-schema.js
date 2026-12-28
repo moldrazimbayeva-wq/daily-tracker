@@ -15,7 +15,7 @@ export const PALETTE = [
 ];
 
 export const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(String(c || '')) ? c : PALETTE[0]);
-export const safeIcon = (i) => String(i || '✨').replace(/[<>&"']/g, '').trim().slice(0, 8) || '✨';
+export const safeIcon = (i) => String(i || '✨').replace(/[<>&"']/g, '').trim().slice(0, 14) || '✨';
 
 export const makeId = (prefix = 'id') =>
   (typeof crypto !== 'undefined' && crypto.randomUUID)

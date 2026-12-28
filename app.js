@@ -2,6 +2,7 @@ import {
   INBOX_ID,
   parseTranscriptLocal,
   extractRemindersLocal,
+  hasTaskIntent,
   detectCompanionIntent,
   extractTaskPortion,
   detectLanguage,
@@ -69,27 +70,75 @@ const LANG_STORAGE = 'tracker-lang';
 const THEME_STORAGE = 'tracker-theme';
 const BACKUP_TS_STORAGE = 'tracker-lastbackup';
 
-const EMOJI_CHOICES = [
-  '🏃', '💼', '📚', '🌿', '💧', '⚖️', '📖', '🧘',
-  '✍️', '🎸', '🍳', '🏠', '🎨', '🗣️', '💻', '⭐'
+const ICON_CATEGORIES = [
+  {
+    label: 'Movement & Health',
+    icons: ['🏃', '🏋️', '🧘', '🚶', '🚴', '🏊', '💧', '🥗', '⚖️', '💊', '😴', '🩺']
+  },
+  {
+    label: 'Study & Languages',
+    icons: ['📚', '📖', '🗣️', '🇮🇹', '🧠', '✍️', '💻', '🎯', '📝', '🎓', '🌍', '🎧']
+  },
+  {
+    label: 'Work & Productivity',
+    icons: ['💼', '📅', '⚡', '📧', '🚀', '💡', '🎨', '🎵', '📷', '🎸', '📊', '🛠️']
+  },
+  {
+    label: 'Home, Finance & Self-Care',
+    icons: ['🧹', '🛒', '🍳', '☕', '🌿', '🧴', '🛁', '💰', '✈️', '🏠', '❤️', '⭐', '✨']
+  }
 ];
 
+const EMOJI_CHOICES = ICON_CATEGORIES.flatMap((c) => c.icons);
+
+const normalizeEmoji = (e) => String(e || '').trim().replace(/\uFE0F/g, '');
+
+function renderIconPickerMarkup(selectedIcon, dataAttr = 'data-pick-emoji') {
+  const selNorm = normalizeEmoji(selectedIcon);
+  return ICON_CATEGORIES.map((cat) => `
+    <div class="emoji-cat-group">
+      <div class="emoji-cat-label">${esc(cat.label)}</div>
+      <div class="emoji-grid">
+        ${cat.icons.map((icon) => {
+          const isSel = selNorm && normalizeEmoji(icon) === selNorm;
+          return `<button type="button" class="emoji-pick${isSel ? ' sel' : ''}" ${dataAttr}="${icon}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="Choose icon ${icon}">${icon}</button>`;
+        }).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
 const EMOJI_HINTS = [
-  [/fit|gym|work\s*out|run|walk|sport|yoga|exercise|move/i, '🏃'],
+  [/gym|lift|strength|muscle|weight\s*train/i, '🏋️'],
+  [/yoga|meditat|mindful|breathe|stretch/i, '🧘'],
+  [/walk|steps|stroll/i, '🚶'],
+  [/bike|cycl|spin/i, '🚴'],
+  [/swim|pool/i, '🏊'],
+  [/fit|work\s*out|run|sport|exercise|move/i, '🏃'],
   [/weight|weigh|scale|kg/i, '⚖️'],
   [/water|hydrat|glass|drink/i, '💧'],
-  [/work|job|office|career|business|client|code|coding|dev/i, '💼'],
+  [/salad|veggie|diet|protein|nourish|nutrition/i, '🥗'],
+  [/vitamin|med|pill|supplement/i, '💊'],
+  [/sleep|nap|bed|rest/i, '😴'],
+  [/italian|italia/i, '🇮🇹'],
+  [/lang|english|spanish|german|french|dutch|russian|speak/i, '🗣️'],
+  [/code|coding|dev|program|tech/i, '💻'],
+  [/work|job|office|career|business|client/i, '💼'],
   [/study|learn|school|uni|course|exam|homework|class/i, '📚'],
-  [/personal|life|family|friend|social|self|rest/i, '🌿'],
-  [/music|guitar|piano|sing|drum|violin/i, '🎸'],
+  [/personal|life|family|friend|social|self|calm/i, '🌿'],
+  [/music|guitar|piano|sing|drum|violin/i, '🎵'],
   [/read|book|novel|page/i, '📖'],
   [/writ|journal|blog|content|brand/i, '✍️'],
-  [/meditat|mindful|breathe|sleep/i, '🧘'],
   [/art|draw|paint|sketch|design/i, '🎨'],
-  [/cook|food|meal|kitchen|diet|protein|nourish/i, '🍳'],
-  [/home|clean|chore|house|garden/i, '🏠'],
+  [/cook|food|meal|kitchen/i, '🍳'],
+  [/coffee|tea|cafe/i, '☕'],
+  [/clean|chore|tidy|laundry/i, '🧹'],
+  [/grocer|shop|market/i, '🛒'],
+  [/home|house|garden/i, '🏠'],
+  [/skin|care|serum|beauty/i, '🧴'],
+  [/bath|spa|relax/i, '🛁'],
   [/money|budget|finance|save|invest/i, '💰'],
-  [/lang|english|spanish|german|french|dutch|russian/i, '🗣️']
+  [/travel|trip|flight/i, '✈️']
 ];
 
 const $ = (sel) => document.querySelector(sel);
@@ -210,7 +259,8 @@ function takeUndoSnapshot() {
     areas: cloneAreas(state.areas),
     ticks: { ...state.ticks },
     dailyMeta: cloneDailyMeta(state.dailyMeta),
-    reminders: cloneReminders(state.reminders)
+    reminders: cloneReminders(state.reminders),
+    remindersExpanded
   };
 }
 
@@ -977,15 +1027,23 @@ async function handleSort() {
     return;
   }
 
-  const taskText = localIntent ? extractTaskPortion(cleanedText, state.areas, activeDayEntries) : cleanedText;
   const localRem = aiResp
-    ? { reminders: [], remainingTranscript: taskText }
-    : extractRemindersLocal(taskText, { todayDate: t });
+    ? { reminders: [], remainingTranscript: cleanedText }
+    : extractRemindersLocal(cleanedText, { todayDate: t });
   const remindersToAdd = aiResp ? aiReminders : localRem.reminders;
+  let localHabitText = '';
+  if (!aiResp && localRem.remainingTranscript) {
+    const cleanedHabit = localIntent
+      ? extractTaskPortion(localRem.remainingTranscript, state.areas, activeDayEntries)
+      : localRem.remainingTranscript;
+    if (cleanedHabit && (!localRem.reminders.length || hasTaskIntent(cleanedHabit, state.areas, activeDayEntries))) {
+      localHabitText = cleanedHabit;
+    }
+  }
   const ops = aiResp
     ? aiResp.operations
-    : (localRem.remainingTranscript
-        ? parseTranscriptLocal(localRem.remainingTranscript, state.areas, activeDayEntries, { activeDate: selectedDate, todayDate: t })
+    : (localHabitText
+        ? parseTranscriptLocal(localHabitText, state.areas, activeDayEntries, { activeDate: selectedDate, todayDate: t })
         : []);
 
   if (!ops.length && !remindersToAdd.length) {
@@ -997,9 +1055,11 @@ async function handleSort() {
   }
 
   applyOperations(ops, {
-    sourceTranscript: localRem.remainingTranscript || cleanedText,
+    sourceTranscript: localHabitText || cleanedText,
     aiFallbackWarning,
     companionReply: aiResp?.reply || localIntent?.reply || null,
+    companionReplyFromAi: Boolean(aiResp?.reply),
+    remindersAugmented: Boolean(aiResp?.remindersAugmented),
     companionMood: aiResp?.mood || localIntent?.mood || (resolvedEnergy === 'low' ? 'comfort' : 'happy'),
     replyLang: aiResp?.lang || detectedLang,
     inferredEnergy: resolvedEnergy,
@@ -1012,6 +1072,8 @@ function applyOperations(ops, {
   sourceTranscript = '',
   aiFallbackWarning = null,
   companionReply = null,
+  companionReplyFromAi = false,
+  remindersAugmented = false,
   companionMood = 'happy',
   replyLang = 'en',
   inferredEnergy = null,
@@ -1131,6 +1193,10 @@ function applyOperations(ops, {
     addedReminders.push(item);
   }
 
+  if (addedReminders.length > 0) {
+    remindersExpanded = true;
+  }
+
   // Apply inferred daily energy quietly to the primary logged date
   const primaryDate = [...routedDates][0] || selectedDate;
   if (inferredEnergy) {
@@ -1179,14 +1245,28 @@ function applyOperations(ops, {
     ? `Saved! Lumi ${summaryParts.join('; ')}.`
     : 'Saved gently.';
 
-  let bubbleMessage = companionReply || summaryText;
-  if (!companionReply && addedReminders.length && !addedCount && !updatedCount && !deletedCount) {
+  const formatReminderConfirm = () => {
     if (addedReminders.length === 1) {
       const r = addedReminders[0];
-      const when = r.date === tomorrowKeyNow ? 'tomorrow' : 'today';
-      bubbleMessage = `Got it — I'll keep "${r.text}" in Remind me for ${when}.`;
+      const when = r.date === tomorrowKeyNow ? 'tomorrow' : (r.date === todayKeyNow ? 'today' : formatFriendlyDateRef(r.date));
+      return `I'll keep "${r.text}" in Remind me for ${when}.`;
+    }
+    return `I saved ${addedReminders.length} gentle reminders in Remind me for you.`;
+  };
+
+  let bubbleMessage = companionReply || summaryText;
+  if (!companionReply && addedReminders.length) {
+    if (!addedCount && !updatedCount && !deletedCount) {
+      bubbleMessage = `Got it — ${formatReminderConfirm()}`;
     } else {
-      bubbleMessage = `Got it — I saved ${addedReminders.length} gentle reminders for you.`;
+      bubbleMessage = `Logged${dateConfirmTxt}! ${formatReminderConfirm()}`;
+    }
+  } else if (companionReply && addedReminders.length && (!companionReplyFromAi || remindersAugmented)) {
+    const firstText = addedReminders[0].text.toLowerCase();
+    const mentionsRem = /remind|напомн|recordat|erinner|rappel|herinner|ricord|еске/i.test(companionReply)
+      || companionReply.toLowerCase().includes(firstText);
+    if (!mentionsRem) {
+      bubbleMessage = `${companionReply} ${formatReminderConfirm()}`;
     }
   } else if (!companionReply && wasColdStart && pendingSuggestedAreas.length) {
     bubbleMessage = `Logged${dateConfirmTxt}! I also suggested a few focus areas below if you'd like to keep them.`;
@@ -1220,6 +1300,7 @@ function handleUndo() {
   state.ticks = { ...undoSnapshot.ticks };
   state.dailyMeta = cloneDailyMeta(undoSnapshot.dailyMeta);
   state.reminders = cloneReminders(undoSnapshot.reminders);
+  remindersExpanded = Boolean(undoSnapshot.remindersExpanded);
   undoSnapshot = null;
   pendingSuggestedAreas = [];
   recentlyUpdatedIds = new Set();
@@ -1594,16 +1675,17 @@ function renderHome() {
         : (done ? `active ${formatFriendlyDateRef(activeDay)}` : 'tap to open');
 
       return `<button
-        class="area-tile${done ? ' done' : ''}${landed ? ' lumi-landed' : ''}"
+        class="area-tile${done ? ' done' : ''}${tileVal ? ' has-val' : ''}${landed ? ' lumi-landed' : ''}"
         type="button"
         style="--c: ${safeColor(a.color)}"
         data-open-area="${esc(a.id)}"
         title="${esc(a.name)}"
         aria-label="${esc(`${a.name} — ${ariaStatus}`)}"
       >
+        ${tileVal ? `<span class="area-tile-val">${esc(tileVal)}</span>` : ''}
         ${done ? '<span class="area-tile-check" aria-hidden="true">✓</span>' : ''}
         <span class="area-tile-icon" aria-hidden="true">${a.icon}</span>
-        ${tileVal ? `<span class="area-tile-val">${esc(tileVal)}</span>` : ''}
+        <span class="area-tile-name">${esc(a.name)}</span>
       </button>`;
     }).join('');
 
@@ -1765,9 +1847,13 @@ function renderDetail() {
     <div class="sec-head"><h2>Edit focus area</h2></div>
     <form class="card-box" id="detailEditAreaForm">
       <div class="form-row" style="margin-bottom: 10px;">
-        <input class="field" id="editAreaIcon" value="${esc(area.icon)}" maxlength="8" style="width: 60px; text-align: center;" aria-label="Icon">
+        <input class="field" id="editAreaIcon" value="${esc(area.icon)}" maxlength="14" style="width: 60px; text-align: center; font-size: 18px;" aria-label="Icon">
+        <button class="btn sm" id="detailIconPickerToggle" type="button" aria-expanded="false" aria-controls="detailIconPicker">Icons ▾</button>
         <input class="field" id="editAreaName" value="${esc(area.name)}" maxlength="40" required style="flex: 1;" aria-label="Name">
         <input class="field" id="editAreaColor" type="color" value="${safeColor(area.color)}" style="width: 50px; padding: 3px;" aria-label="Colour">
+      </div>
+      <div class="emoji-picker-scroll detail-icon-picker" id="detailIconPicker" hidden role="group" aria-label="Choose focus area icon">
+        ${renderIconPickerMarkup(area.icon, 'data-detail-pick-emoji')}
       </div>
       <div class="form-row" style="margin-bottom: 10px;">
         <input class="field" id="editAreaDesc" value="${esc(area.description || '')}" maxlength="160" placeholder="Keywords for sorting (optional)" style="flex: 1;">
@@ -1934,6 +2020,10 @@ function openAreaModal(arg = '') {
   syncUnitPresetChips();
   const wasHidden = modal.hidden;
   modal.hidden = false;
+  const selEmojiBtn = $('#emojiGrid .emoji-pick.sel');
+  if (selEmojiBtn) {
+    selEmojiBtn.scrollIntoView({ block: 'nearest' });
+  }
   if (wasHidden && !opts.fromPopstate && !(history.state?.lumiView === 'modal' && history.state?.modal === 'area')) {
     pushUiHistory({ lumiView: 'modal', modal: 'area', detail: openAreaId || null });
   }
@@ -1952,9 +2042,9 @@ function closeAreaModal({ fromPopstate = false } = {}) {
 
 function renderModalPickers() {
   const curIcon = $('#newAreaIcon').value;
-  $('#emojiGrid').innerHTML = EMOJI_CHOICES.map(
-    (e) => `<button type="button" class="emoji-pick${e === curIcon ? ' sel' : ''}" data-pick-emoji="${e}">${e}</button>`
-  ).join('');
+  const preview = $('#areaIconPreview');
+  if (preview) preview.textContent = safeIcon(curIcon);
+  $('#emojiGrid').innerHTML = renderIconPickerMarkup(curIcon, 'data-pick-emoji');
   const swatches = PALETTE.some((c) => c.toLowerCase() === selectedColor.toLowerCase())
     ? PALETTE
     : [selectedColor, ...PALETTE];
@@ -2412,11 +2502,31 @@ $('#newAreaName').addEventListener('input', (e) => {
   }
 });
 
+function syncEmojiSelectionInContainer(container, value, dataAttr = 'data-pick-emoji') {
+  if (!container) return;
+  const selNorm = normalizeEmoji(value);
+  container.querySelectorAll(`[${dataAttr}]`).forEach((btn) => {
+    const isSel = Boolean(selNorm) && normalizeEmoji(btn.getAttribute(dataAttr)) === selNorm;
+    btn.classList.toggle('sel', isSel);
+    btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+  });
+}
+
 $('#emojiGrid').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-pick-emoji]');
   if (!btn) return;
-  $('#newAreaIcon').value = btn.dataset.pickEmoji;
-  renderModalPickers();
+  const val = btn.dataset.pickEmoji;
+  $('#newAreaIcon').value = val;
+  const preview = $('#areaIconPreview');
+  if (preview) preview.textContent = safeIcon(val);
+  syncEmojiSelectionInContainer($('#emojiGrid'), val, 'data-pick-emoji');
+});
+
+$('#newAreaIcon').addEventListener('input', (e) => {
+  const val = e.target.value;
+  const preview = $('#areaIconPreview');
+  if (preview) preview.textContent = safeIcon(val);
+  syncEmojiSelectionInContainer($('#emojiGrid'), val, 'data-pick-emoji');
 });
 
 $('#swatchRow').addEventListener('click', (e) => {
@@ -2682,7 +2792,36 @@ $('#detail').addEventListener('click', (e) => {
     openDeleteAreaModal(openAreaId);
     return;
   }
+  const iconToggle = e.target.closest('#detailIconPickerToggle');
+  if (iconToggle) {
+    const picker = $('#detailIconPicker');
+    if (picker) {
+      const opening = picker.hidden;
+      picker.hidden = !opening;
+      iconToggle.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      iconToggle.textContent = opening ? 'Icons ▴' : 'Icons ▾';
+      if (opening) {
+        const selBtn = picker.querySelector('.emoji-pick.sel');
+        if (selBtn) selBtn.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    return;
+  }
+  const detailEmojiBtn = e.target.closest('[data-detail-pick-emoji]');
+  if (detailEmojiBtn) {
+    const val = detailEmojiBtn.getAttribute('data-detail-pick-emoji');
+    const inp = $('#editAreaIcon');
+    if (inp) inp.value = val;
+    syncEmojiSelectionInContainer($('#detailIconPicker'), val, 'data-detail-pick-emoji');
+    return;
+  }
   handleLogClick(e);
+});
+
+$('#detail').addEventListener('input', (e) => {
+  if (e.target.id === 'editAreaIcon') {
+    syncEmojiSelectionInContainer($('#detailIconPicker'), e.target.value, 'data-detail-pick-emoji');
+  }
 });
 
 $('#detail').addEventListener('change', (e) => {
