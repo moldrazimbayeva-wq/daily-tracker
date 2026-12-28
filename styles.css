@@ -2021,7 +2021,12 @@ body.det #detail {
   color: #854d0e;
 }
 
-:root[data-theme="dark"] .energy-pill[aria-pressed="true"][data-energy="low"],
+:root[data-theme="dark"] .energy-pill[aria-pressed="true"][data-energy="low"] {
+  background: #1e2040;
+  border-color: #818cf8;
+  color: #e0e7ff;
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .energy-pill[aria-pressed="true"][data-energy="low"] {
     background: #1e2040;

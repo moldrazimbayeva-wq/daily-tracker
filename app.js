@@ -419,8 +419,6 @@ function updateModeTag() {
   const active = getActiveAiProvider();
   const trialRemaining = getTrialRemaining();
   const info = getProviderDisplayInfo(active, { trialRemaining });
-  const modeTag = $('#modeTag');
-  if (modeTag) modeTag.textContent = info.badge;
   const pill = $('#aiModePill');
   if (pill) {
     pill.textContent = info.badge;
@@ -2035,9 +2033,8 @@ $('#energyStrip').addEventListener('click', (e) => {
   setEnergyForDate(selectedDate, next, { announce: Boolean(next) });
 });
 
-// Tappable AI Mode status pills open Settings directly
+// Tappable AI Mode status pill opens Settings directly
 $('#aiModePill').addEventListener('click', openSettingsModal);
-$('#modeTag').addEventListener('click', openSettingsModal);
 
 // Talk-first cold-start suggested focus areas
 $('#suggestedChips').addEventListener('click', (e) => {
@@ -2569,7 +2566,8 @@ $('#aiProviderSelect').addEventListener('change', (e) => {
   } else if (val === 'anthropic' && active !== 'anthropic') {
     $('#settingsMsg').textContent = 'Paste an Anthropic API key below to activate Claude AI.';
   } else {
-    $('#settingsMsg').textContent = `AI mode updated (${$('#modeTag').textContent}).`;
+    const badge = getProviderDisplayInfo(active, { trialRemaining: getTrialRemaining() }).badge;
+    $('#settingsMsg').textContent = `AI mode updated (${badge}).`;
   }
 });
 
