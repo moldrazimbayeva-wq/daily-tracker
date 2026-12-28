@@ -448,10 +448,10 @@ function clearAutoSend() {
   clearTimeout(autoSendTimer);
   autoSendTimer = null;
   const note = $('#autoSendNote');
-  if (note) note.textContent = '';
+  if (note) note.remove();
 }
 
-// Count down, then send what was heard. Any new speech restarts the wait.
+// Count down during hands-free silence, then send what was heard. Any new speech restarts the wait.
 function scheduleAutoSend(delay = PAUSE_MS) {
   clearAutoSend();
   let left = COUNT_FROM;
@@ -473,18 +473,16 @@ function scheduleAutoSend(delay = PAUSE_MS) {
   autoSendTimer = setTimeout(tick, delay);
 }
 
-// Stop the mic but give a moment to cancel or edit before sending.
+// Stop the mic and immediately finalize & send the transcript straight to Lumi (no countdown).
 function stopThenSend() {
   const heard = getCurrentSpokenText();
-  if (!heard) { cancelListening(); return; }
-  clearVoiceTimers();
-  isListening = false;
-  stopRecognitionInstance(false);
-  committedBase = heard;
-  sessionFinal = '';
-  sessionInterim = '';
-  updateLiveStageUI();
-  scheduleAutoSend(0);
+  if (!heard) {
+    cancelListening({ quiet: true });
+    playSoftPop();
+    setAssistantUI('idle', 'Whenever you are ready — tap Lumi to talk!');
+    return;
+  }
+  finishListeningAndApply(heard);
 }
 
 function clearVoiceTimers() {
@@ -1618,7 +1616,10 @@ function renderDetail() {
   $('#detail').innerHTML = `
     <div class="detail-topbar">
       <button class="btn sm" id="detailBack" type="button">← Back</button>
-      <button class="btn sm danger" id="detailDeleteTop" type="button">Remove area</button>
+      <div class="detail-topbar-actions">
+        <button class="btn sm" id="detailEditTop" type="button" aria-label="Edit focus area">✏️ Edit</button>
+        <button class="btn sm danger" id="detailDeleteTop" type="button">Remove area</button>
+      </div>
     </div>
     <h1 style="margin-top: 14px;">${area.icon} ${esc(area.name)}</h1>
     ${area.description ? `<div class="sub" style="margin-top: 4px;">Keywords: ${esc(area.description)}</div>` : ''}
@@ -1743,26 +1744,40 @@ function render() {
   if (openAreaId) renderDetail();
 }
 
-function openDetail(areaId) {
+function pushUiHistory(stateObj) {
+  try {
+    history.pushState(stateObj, '');
+  } catch (_) {}
+}
+
+function openDetail(areaId, { fromPopstate = false } = {}) {
   openAreaId = areaId;
   editingEntryId = null;
   document.body.classList.add('det');
   window.scrollTo(0, 0);
-  try { history.pushState({ detail: areaId }, ''); } catch (_) {}
+  if (!fromPopstate && !(history.state?.lumiView === 'detail' && history.state?.detail === areaId)) {
+    pushUiHistory({ lumiView: 'detail', detail: areaId });
+  }
   renderDetail();
 }
 
-function closeDetail() {
+function closeDetail({ fromPopstate = false } = {}) {
+  const wasOpen = Boolean(openAreaId);
   openAreaId = null;
   editingEntryId = null;
+  activeView = 'today';
   document.body.classList.remove('det');
   window.scrollTo(0, 0);
   renderHome();
+  if (wasOpen && !fromPopstate && history.state?.lumiView === 'detail') {
+    try { history.back(); } catch (_) {}
+  }
 }
 
-/* ---------------- Create Focus Area Modal & Onboarding ---------------- */
+/* ---------------- Create / Edit Focus Area Modal & Onboarding ---------------- */
 
 let selectedColor = PALETTE[0];
+let editingAreaId = null;
 
 function syncUnitPresetChips() {
   const val = normalizeUnit($('#newAreaMetricUnit').value);
@@ -1771,28 +1786,63 @@ function syncUnitPresetChips() {
   });
 }
 
-function openAreaModal(prefillName = '') {
+function openAreaModal(arg = '') {
+  const opts = typeof arg === 'object' && arg !== null ? arg : { prefillName: String(arg || '') };
+  const area = opts.areaId ? state.areas.find((a) => a.id === opts.areaId) : null;
   const modal = $('#areaModal');
-  selectedColor = PALETTE[state.areas.length % PALETTE.length];
-  $('#newAreaName').value = prefillName;
-  $('#newAreaIcon').value = prefillName ? guessEmoji(prefillName) : EMOJI_CHOICES[state.areas.length % EMOJI_CHOICES.length];
-  $('#newAreaDesc').value = '';
-  $('#newAreaGoal').value = '3';
-  $('#newAreaMetricToggle').checked = false;
-  $('#newAreaMetricFields').hidden = true;
-  $('#newAreaMetricUnit').value = '';
-  $('#newAreaMetricMode').value = 'sum';
-  $('#newAreaMetricTarget').value = '';
-  $('#areaFormMsg').textContent = '';
 
+  if (area) {
+    editingAreaId = area.id;
+    selectedColor = safeColor(area.color);
+    $('#areaModalTitle').textContent = 'Edit focus area';
+    $('#areaModalSubmitBtn').textContent = 'Save changes';
+    $('#newAreaName').value = area.name;
+    $('#newAreaIcon').value = safeIcon(area.icon);
+    $('#newAreaDesc').value = area.description || '';
+    $('#newAreaGoal').value = String(area.goalDays || 0);
+
+    const hasMetric = Boolean(area.metric?.enabled && area.metric?.unit);
+    $('#newAreaMetricToggle').checked = hasMetric;
+    $('#newAreaMetricFields').hidden = !hasMetric;
+    $('#newAreaMetricUnit').value = hasMetric ? area.metric.unit : '';
+    $('#newAreaMetricMode').value = area.metric?.mode === 'latest' ? 'latest' : 'sum';
+    $('#newAreaMetricTarget').value = hasMetric && area.metric?.target != null ? String(area.metric.target) : '';
+  } else {
+    const prefillName = opts.prefillName || '';
+    editingAreaId = null;
+    selectedColor = PALETTE[state.areas.length % PALETTE.length];
+    $('#areaModalTitle').textContent = 'Create focus area';
+    $('#areaModalSubmitBtn').textContent = 'Create area';
+    $('#newAreaName').value = prefillName;
+    $('#newAreaIcon').value = prefillName ? guessEmoji(prefillName) : EMOJI_CHOICES[state.areas.length % EMOJI_CHOICES.length];
+    $('#newAreaDesc').value = '';
+    $('#newAreaGoal').value = '3';
+    $('#newAreaMetricToggle').checked = false;
+    $('#newAreaMetricFields').hidden = true;
+    $('#newAreaMetricUnit').value = '';
+    $('#newAreaMetricMode').value = 'sum';
+    $('#newAreaMetricTarget').value = '';
+  }
+
+  $('#areaFormMsg').textContent = '';
   renderModalPickers();
   syncUnitPresetChips();
+  const wasHidden = modal.hidden;
   modal.hidden = false;
+  if (wasHidden && !opts.fromPopstate && !(history.state?.lumiView === 'modal' && history.state?.modal === 'area')) {
+    pushUiHistory({ lumiView: 'modal', modal: 'area', detail: openAreaId || null });
+  }
   $('#newAreaName').focus();
 }
 
-function closeAreaModal() {
-  $('#areaModal').hidden = true;
+function closeAreaModal({ fromPopstate = false } = {}) {
+  const modal = $('#areaModal');
+  const wasVisible = !modal.hidden;
+  editingAreaId = null;
+  modal.hidden = true;
+  if (wasVisible && !fromPopstate && history.state?.lumiView === 'modal' && history.state?.modal === 'area') {
+    try { history.back(); } catch (_) {}
+  }
 }
 
 function renderModalPickers() {
@@ -1800,8 +1850,11 @@ function renderModalPickers() {
   $('#emojiGrid').innerHTML = EMOJI_CHOICES.map(
     (e) => `<button type="button" class="emoji-pick${e === curIcon ? ' sel' : ''}" data-pick-emoji="${e}">${e}</button>`
   ).join('');
-  $('#swatchRow').innerHTML = PALETTE.map(
-    (c) => `<button type="button" class="swatch${c === selectedColor ? ' sel' : ''}" data-pick-color="${c}" style="background: ${c}" aria-label="Choose colour ${c}"></button>`
+  const swatches = PALETTE.some((c) => c.toLowerCase() === selectedColor.toLowerCase())
+    ? PALETTE
+    : [selectedColor, ...PALETTE];
+  $('#swatchRow').innerHTML = swatches.map(
+    (c) => `<button type="button" class="swatch${c.toLowerCase() === selectedColor.toLowerCase() ? ' sel' : ''}" data-pick-color="${c}" style="background: ${c}" aria-label="Choose colour ${c}"></button>`
   ).join('');
 }
 
@@ -1954,11 +2007,21 @@ function openSettingsModal() {
   try { $('#voiceLangSelect').value = localStorage.getItem(LANG_STORAGE) || ''; } catch (_) {}
   updateSettingsAiStatus();
   updateBackupInfo();
-  $('#settingsModal').hidden = false;
+  const modal = $('#settingsModal');
+  const wasHidden = modal.hidden;
+  modal.hidden = false;
+  if (wasHidden && !(history.state?.lumiView === 'modal' && history.state?.modal === 'settings')) {
+    pushUiHistory({ lumiView: 'modal', modal: 'settings', detail: openAreaId || null });
+  }
 }
 
-function closeSettingsModal() {
-  $('#settingsModal').hidden = true;
+function closeSettingsModal({ fromPopstate = false } = {}) {
+  const modal = $('#settingsModal');
+  const wasVisible = !modal.hidden;
+  modal.hidden = true;
+  if (wasVisible && fromPopstate !== true && history.state?.lumiView === 'modal' && history.state?.modal === 'settings') {
+    try { history.back(); } catch (_) {}
+  }
 }
 
 function applyTheme(theme) {
@@ -2134,6 +2197,7 @@ $('#unitPresetRow').addEventListener('click', (e) => {
 $('#newAreaMetricUnit').addEventListener('input', syncUnitPresetChips);
 
 $('#newAreaName').addEventListener('input', (e) => {
+  if (editingAreaId) return;
   const val = e.target.value.trim();
   if (!val) return;
   const guessed = guessEmoji(val);
@@ -2161,7 +2225,7 @@ $('#areaForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = $('#newAreaName').value.trim();
   if (!name) return;
-  if (state.areas.some((a) => a.name.toLowerCase() === name.toLowerCase())) {
+  if (state.areas.some((a) => a.id !== editingAreaId && a.name.toLowerCase() === name.toLowerCase())) {
     $('#areaFormMsg').textContent = 'You already have a focus area with that name.';
     return;
   }
@@ -2182,6 +2246,25 @@ $('#areaForm').addEventListener('submit', (e) => {
         target: $('#newAreaMetricTarget').value ? Number($('#newAreaMetricTarget').value) : null
       }
     : { enabled: false, unit: '', mode: 'sum', target: null };
+
+  if (editingAreaId) {
+    const area = state.areas.find((a) => a.id === editingAreaId);
+    if (area) {
+      const normMetric = normalizeMetric(metric, false);
+      area.name = name.slice(0, 40);
+      area.icon = safeIcon($('#newAreaIcon').value);
+      area.color = safeColor(selectedColor);
+      area.description = $('#newAreaDesc').value.trim().slice(0, 160);
+      area.goalDays = Math.max(0, Math.min(7, parseInt($('#newAreaGoal').value, 10) || 0));
+      area.metric = normMetric;
+      area.tracksWeight = Boolean(normMetric.enabled && normalizeUnit(normMetric.unit) === 'kg');
+      saveState();
+      playSoftPop();
+    }
+    closeAreaModal();
+    render();
+    return;
+  }
 
   createFocusArea({
     name,
@@ -2212,12 +2295,22 @@ function openDeleteAreaModal(areaId) {
     : 'This area has no saved notes yet. You can undo right away if you change your mind.';
   $('#deleteKeepInbox').checked = false;
   $('#deleteKeepWrap').hidden = entryCount === 0;
-  $('#deleteAreaModal').hidden = false;
+  const modal = $('#deleteAreaModal');
+  const wasHidden = modal.hidden;
+  modal.hidden = false;
+  if (wasHidden && !(history.state?.lumiView === 'modal' && history.state?.modal === 'delete')) {
+    pushUiHistory({ lumiView: 'modal', modal: 'delete', detail: openAreaId || null });
+  }
 }
 
-function closeDeleteAreaModal() {
+function closeDeleteAreaModal({ fromPopstate = false } = {}) {
+  const modal = $('#deleteAreaModal');
+  const wasVisible = !modal.hidden;
   pendingDeleteAreaId = null;
-  $('#deleteAreaModal').hidden = true;
+  modal.hidden = true;
+  if (wasVisible && fromPopstate !== true && history.state?.lumiView === 'modal' && history.state?.modal === 'delete') {
+    try { history.back(); } catch (_) {}
+  }
 }
 
 function confirmDeleteArea() {
@@ -2248,13 +2341,20 @@ function confirmDeleteArea() {
   }
 
   const wasOpen = openAreaId === areaId;
-  closeDeleteAreaModal();
+  const hadModalState = history.state?.lumiView === 'modal' && history.state?.modal === 'delete';
+  closeDeleteAreaModal({ fromPopstate: true });
   saveState();
   if (wasOpen) {
-    closeDetail();
-    if (history.state && history.state.detail) history.back();
+    closeDetail({ fromPopstate: true });
+    try {
+      if (hadModalState) history.go(-2);
+      else if (history.state?.lumiView === 'detail') history.back();
+    } catch (_) {}
   } else {
     render();
+    if (hadModalState) {
+      try { history.back(); } catch (_) {}
+    }
   }
   if (assistantState === 'idle') setAssistantUI('idle', defaultIdleBubble());
   showBanner(
@@ -2381,21 +2481,25 @@ $('#logList').addEventListener('submit', handleLogSubmit);
 
 // Area Detail View events
 $('#detail').addEventListener('click', (e) => {
-  if (e.target.id === 'detailBack') {
-    if (history.state && history.state.detail) history.back();
-    else closeDetail();
+  if (e.target.closest('#detailBack')) {
+    closeDetail();
     return;
   }
-  if (e.target.id === 'moveAreaUp' || e.target.id === 'moveAreaDown') {
+  if (e.target.closest('#detailEditTop')) {
+    if (openAreaId) openAreaModal({ areaId: openAreaId });
+    return;
+  }
+  const moveBtn = e.target.closest('#moveAreaUp, #moveAreaDown');
+  if (moveBtn) {
     const idx = state.areas.findIndex((a) => a.id === openAreaId);
-    const swap = idx + (e.target.id === 'moveAreaUp' ? -1 : 1);
+    const swap = idx + (moveBtn.id === 'moveAreaUp' ? -1 : 1);
     if (idx < 0 || swap < 0 || swap >= state.areas.length) return;
     [state.areas[idx], state.areas[swap]] = [state.areas[swap], state.areas[idx]];
     saveState();
     render();
     return;
   }
-  if (e.target.id === 'removeAreaBtn' || e.target.id === 'detailDeleteTop') {
+  if (e.target.closest('#removeAreaBtn, #detailDeleteTop')) {
     openDeleteAreaModal(openAreaId);
     return;
   }
@@ -2466,8 +2570,23 @@ $('#detail').addEventListener('submit', (e) => {
   handleLogSubmit(e);
 });
 
-window.addEventListener('popstate', () => {
-  if (openAreaId) closeDetail();
+window.addEventListener('popstate', (e) => {
+  const st = e.state || {};
+  if (!$('#areaModal').hidden && !(st.lumiView === 'modal' && st.modal === 'area')) {
+    closeAreaModal({ fromPopstate: true });
+  }
+  if (!$('#deleteAreaModal').hidden && !(st.lumiView === 'modal' && st.modal === 'delete')) {
+    closeDeleteAreaModal({ fromPopstate: true });
+  }
+  if (!$('#settingsModal').hidden && !(st.lumiView === 'modal' && st.modal === 'settings')) {
+    closeSettingsModal({ fromPopstate: true });
+  }
+  const targetDetail = st.detail || null;
+  if (openAreaId && !targetDetail) {
+    closeDetail({ fromPopstate: true });
+  } else if (!openAreaId && targetDetail && state.areas.some((a) => a.id === targetDetail)) {
+    openDetail(targetDetail, { fromPopstate: true });
+  }
 });
 
 // Settings Modal & Header Actions
@@ -2633,8 +2752,14 @@ $('#resetDataBtn').addEventListener('click', () => {
     localStorage.removeItem(STORAGE_KEY);
     LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
   } catch (_) {}
-  closeSettingsModal();
-  if (openAreaId) closeDetail();
+  const hadSettingsModal = history.state?.lumiView === 'modal' && history.state?.modal === 'settings';
+  const wasDetailOpen = Boolean(openAreaId);
+  closeSettingsModal({ fromPopstate: true });
+  if (wasDetailOpen) closeDetail({ fromPopstate: true });
+  try {
+    if (hadSettingsModal && wasDetailOpen) history.go(-2);
+    else if (hadSettingsModal || wasDetailOpen) history.back();
+  } catch (_) {}
   hideBanner();
   render();
   setAssistantUI('idle', defaultIdleBubble());

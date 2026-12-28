@@ -21,6 +21,7 @@
   --shadow-md: 0 10px 30px rgba(24, 35, 44, 0.08);
   --lumi-rim: rgba(148, 197, 224, 0.58);
   --lumi-glow: rgba(14, 116, 144, 0.16);
+  --topbar-glass: rgba(246, 244, 239, 0.88);
   --radius-lg: 22px;
   --radius-md: 14px;
   --radius-sm: 10px;
@@ -54,6 +55,7 @@
     --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.35);
     --lumi-rim: rgba(186, 230, 253, 0.42);
     --lumi-glow: rgba(125, 211, 252, 0.28);
+    --topbar-glass: rgba(16, 22, 28, 0.88);
     color-scheme: dark;
   }
 }
@@ -81,6 +83,7 @@
   --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.35);
   --lumi-rim: rgba(186, 230, 253, 0.42);
   --lumi-glow: rgba(125, 211, 252, 0.28);
+  --topbar-glass: rgba(16, 22, 28, 0.88);
   color-scheme: dark;
 }
 
@@ -1206,10 +1209,31 @@ select:focus-visible {
 }
 
 .detail-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
+  margin: -20px -16px 0;
+  padding: 12px 16px;
+  background: var(--topbar-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--bd);
+}
+
+.detail-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.detail-topbar .btn.sm {
+  min-height: 44px;
+  padding: 8px 13px;
 }
 
 /* Other / Inbox Section */
@@ -2414,6 +2438,14 @@ body.det #detail {
 @media (max-width: 520px) {
   main {
     padding: 14px 14px 72px;
+  }
+  .detail-topbar {
+    margin: -14px -14px 0;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .detail-topbar .btn.sm {
+    padding: 8px 11px;
   }
   h1 {
     font-size: 26px;
