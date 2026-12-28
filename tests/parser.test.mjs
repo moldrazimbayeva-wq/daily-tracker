@@ -2,8 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   INBOX_ID,
+  DEFAULT_GEMINI_MODELS,
   stripTriggerWord,
   extractDuration,
+  extractNumericMetric,
+  extractTemporalDate,
+  inferEnergyLevel,
+  suggestAreasFromTranscript,
   parseTranscriptLocal,
   buildAiPrompt,
   parseAiOperations,
@@ -14,6 +19,11 @@ import {
   parseAiCompanionResponse,
   askLumiWithGemini
 } from '../parser.js';
+import {
+  resolveActiveProvider,
+  getProviderDisplayInfo,
+  askLumiUnified
+} from '../ai-client.js';
 
 const USER_AREAS = [
   { id: 'area_fit', name: 'Fitness', description: 'workout, gym, run, walk, yoga', tracksWeight: true },
@@ -358,7 +368,7 @@ test('askLumiWithGemini parses structured JSON and falls back cleanly on 404 mod
   const calledUrls = [];
   const mockFetch = async (url) => {
     calledUrls.push(url);
-    if (url.includes('gemini-2.5-flash')) {
+    if (url.includes(DEFAULT_GEMINI_MODELS[0])) {
       return {
         ok: false,
         status: 404,
@@ -376,13 +386,17 @@ test('askLumiWithGemini parses structured JSON and falls back cleanly on 404 mod
                 reply: "Aww, you're making me glow! Logged 1h of Fitness too!",
                 mood: 'blush',
                 lang: 'en',
+                energy: 'high',
                 operations: [{
                   action: 'add',
                   targetId: null,
                   areaId: 'area_fit',
+                  date: '2026-12-28',
                   suggestedAreaName: null,
                   text: 'Fitness',
                   min: 60,
+                  metricValue: 60,
+                  metricUnit: 'min',
                   kg: null,
                   note: null
                 }]
@@ -396,13 +410,159 @@ test('askLumiWithGemini parses structured JSON and falls back cleanly on 404 mod
 
   const result = await askLumiWithGemini('Lumi, my pie, I did fitness for 1 hour', USER_AREAS, [], 'AIza-test-key', mockFetch);
   assert.equal(calledUrls.length, 2);
-  assert.match(calledUrls[0], /gemini-2\.5-flash/);
-  assert.match(calledUrls[1], /gemini-2\.0-flash/);
+  assert.ok(calledUrls[0].includes(DEFAULT_GEMINI_MODELS[0]));
+  assert.ok(calledUrls[1].includes(DEFAULT_GEMINI_MODELS[1]));
   assert.equal(result.mood, 'blush');
   assert.equal(result.lang, 'en');
+  assert.equal(result.energy, 'high');
   assert.equal(result.operations.length, 1);
   assert.equal(result.operations[0].areaId, 'area_fit');
   assert.equal(result.operations[0].min, 60);
+});
+
+test('generic numeric tracking extracts kg, min, km, g, pages, glasses, and custom units from natural speech', () => {
+  const metricAreas = [
+    { id: 'a_gym', name: 'Gym', description: 'workout, fitness', metric: { enabled: true, unit: 'min', mode: 'sum', target: 45 } },
+    { id: 'a_weight', name: 'Weight', description: 'body weight, weigh', metric: { enabled: true, unit: 'kg', mode: 'latest', target: null } },
+    { id: 'a_read', name: 'Reading', description: 'book, novel', metric: { enabled: true, unit: 'pages', mode: 'sum', target: 20 } },
+    { id: 'a_water', name: 'Water', description: 'hydration, drink', metric: { enabled: true, unit: 'glasses', mode: 'sum', target: 8 } },
+    { id: 'a_run', name: 'Running', description: 'run, jog', metric: { enabled: true, unit: 'km', mode: 'sum', target: 5 } },
+    { id: 'a_pushups', name: 'Strength', description: 'pushups', metric: { enabled: true, unit: 'reps', mode: 'sum', target: 50 } }
+  ];
+
+  const gymOps = parseTranscriptLocal('45 minutes at the gym', metricAreas, []);
+  assert.equal(gymOps.length, 1);
+  assert.equal(gymOps[0].areaId, 'a_gym');
+  assert.equal(gymOps[0].min, 45);
+  assert.equal(gymOps[0].metricValue, 45);
+  assert.equal(gymOps[0].metricUnit, 'min');
+
+  const weightOps = parseTranscriptLocal('Weighed 68.4 kg this morning', metricAreas, []);
+  assert.equal(weightOps.length, 1);
+  assert.equal(weightOps[0].areaId, 'a_weight');
+  assert.equal(weightOps[0].metricValue, 68.4);
+  assert.equal(weightOps[0].metricUnit, 'kg');
+  assert.equal(weightOps[0].kg, 68.4);
+
+  const readOps = parseTranscriptLocal('Read 20 pages before bed', metricAreas, []);
+  assert.equal(readOps.length, 1);
+  assert.equal(readOps[0].areaId, 'a_read');
+  assert.equal(readOps[0].metricValue, 20);
+  assert.equal(readOps[0].metricUnit, 'pages');
+
+  const waterOps = parseTranscriptLocal('Drank six glasses of water', metricAreas, []);
+  assert.equal(waterOps.length, 1);
+  assert.equal(waterOps[0].areaId, 'a_water');
+  assert.equal(waterOps[0].metricValue, 6);
+  assert.equal(waterOps[0].metricUnit, 'glasses');
+
+  const runOps = parseTranscriptLocal('Ran 5.2 km in the park', metricAreas, []);
+  assert.equal(runOps.length, 1);
+  assert.equal(runOps[0].areaId, 'a_run');
+  assert.equal(runOps[0].metricValue, 5.2);
+  assert.equal(runOps[0].metricUnit, 'km');
+
+  const customMetric = extractNumericMetric('Did 35 reps of pushups', metricAreas);
+  assert.deepEqual(customMetric, { value: 35, unit: 'reps', raw: '35 reps' });
+});
+
+test('temporal speech parsing routes yesterday, last night, and N days ago to exact calendar dates', () => {
+  const opts = { todayDate: '2026-12-28', activeDate: '2026-12-28' };
+
+  const ops1 = parseTranscriptLocal('Yesterday I forgot to log my workout for 40 minutes', USER_AREAS, [], opts);
+  assert.equal(ops1.length, 1);
+  assert.equal(ops1[0].areaId, 'area_fit');
+  assert.equal(ops1[0].date, '2026-12-27');
+  assert.equal(ops1[0].min, 40);
+
+  const ops2 = parseTranscriptLocal('Last night I read for 30 minutes', USER_AREAS, [], opts);
+  assert.equal(ops2.length, 1);
+  assert.equal(ops2[0].date, '2026-12-27');
+  assert.equal(ops2[0].min, 30);
+
+  const ops3 = parseTranscriptLocal('Yesterday I ran 5 km and today I studied for 1 hour', USER_AREAS, [], opts);
+  assert.equal(ops3.length, 2);
+  assert.equal(ops3[0].date, '2026-12-27');
+  assert.equal(ops3[1].date, '2026-12-28');
+
+  const ruTemp = extractTemporalDate('Вчера занимался фитнесом 1 час', '2026-12-28');
+  assert.equal(ruTemp.date, '2026-12-27');
+  assert.equal(ruTemp.explicit, true);
+
+  const twoDays = extractTemporalDate('2 days ago I went swimming', '2026-12-28');
+  assert.equal(twoDays.date, '2026-12-26');
+});
+
+test('quiet energy inference detects low, steady, and high energy and triggers empathetic comfort', () => {
+  assert.equal(inferEnergyLevel("I'm exhausted today"), 'low');
+  assert.equal(inferEnergyLevel('Feeling energized and strong!'), 'high');
+  assert.equal(inferEnergyLevel('Calm steady day'), 'steady');
+
+  const lowWithTask = detectCompanionIntent("I'm exhausted today, only did a 15 minute walk", USER_AREAS, []);
+  assert.equal(lowWithTask.energy, 'low');
+  assert.equal(lowWithTask.mood, 'comfort');
+  assert.equal(lowWithTask.isCompanionOnly, false);
+
+  const taskOnly = extractTaskPortion("I'm exhausted today, only did a 15 minute walk", USER_AREAS, []);
+  const ops = parseTranscriptLocal(taskOnly, USER_AREAS, []);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].areaId, 'area_fit');
+  assert.equal(ops[0].min, 15);
+});
+
+test('cold-start onboarding suggests 2-4 clean Focus Areas tailored to user speech', () => {
+  const ops = parseTranscriptLocal('I did 30 minutes of yoga and read 20 pages', [], []);
+  const suggested = suggestAreasFromTranscript('I did 30 minutes of yoga and read 20 pages', ops);
+  assert.ok(suggested.length >= 2 && suggested.length <= 4);
+  const names = suggested.map((s) => s.name);
+  assert.ok(names.includes('Movement'));
+  assert.ok(names.includes('Reading'));
+  const readArea = suggested.find((s) => s.name === 'Reading');
+  assert.equal(readArea.metric.enabled, true);
+  assert.equal(readArea.metric.unit, 'pages');
+});
+
+test('AI client cleanly resolves Trial Proxy, BYOK, and zero-error Local fallback', async () => {
+  assert.equal(resolveActiveProvider({ pref: 'auto', geminiKey: '', anthropicKey: '', proxyEndpoint: '', trialRemaining: 15 }), 'local');
+  assert.equal(resolveActiveProvider({ pref: 'auto', geminiKey: '', anthropicKey: '', proxyEndpoint: 'https://proxy.example/lumi', trialRemaining: 12 }), 'trial');
+  assert.equal(resolveActiveProvider({ pref: 'auto', geminiKey: 'AIza-key', anthropicKey: '', proxyEndpoint: 'https://proxy.example/lumi', trialRemaining: 12 }), 'gemini');
+  assert.equal(resolveActiveProvider({ pref: 'auto', geminiKey: '', anthropicKey: '', proxyEndpoint: 'https://proxy.example/lumi', trialRemaining: 0 }), 'local');
+
+  const trialBadge = getProviderDisplayInfo('trial', { trialRemaining: 11 });
+  assert.match(trialBadge.badge, /Trial AI/);
+
+  const mockProxyFetch = async (url, init) => {
+    assert.equal(url, 'https://proxy.example/lumi');
+    const body = JSON.parse(init.body);
+    assert.equal(body.mode, 'companion');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        reply: 'Tucked your reading into yesterday — lovely habit!',
+        mood: 'happy',
+        lang: 'en',
+        energy: 'steady',
+        operations: [{ action: 'add', targetId: null, areaId: 'area_study', date: '2026-12-27', text: 'Read book', min: 30, metricValue: 20, metricUnit: 'pages', kg: null, note: null }]
+      })
+    };
+  };
+
+  const resp = await askLumiUnified({
+    transcript: 'Last night I read 20 pages for 30 minutes',
+    areas: USER_AREAS,
+    existingEntries: [],
+    activeDate: '2026-12-28',
+    todayDate: '2026-12-28',
+    provider: 'trial',
+    proxyEndpoint: 'https://proxy.example/lumi',
+    fetchImpl: mockProxyFetch
+  });
+  assert.equal(resp.energy, 'steady');
+  assert.equal(resp.operations.length, 1);
+  assert.equal(resp.operations[0].date, '2026-12-27');
+  assert.equal(resp.operations[0].metricValue, 20);
+  assert.equal(resp.operations[0].metricUnit, 'pages');
 });
 
 

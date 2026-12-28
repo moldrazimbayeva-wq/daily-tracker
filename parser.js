@@ -223,6 +223,224 @@ export function extractWeight(text) {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
+export const UNIT_PRESETS = ['kg', 'min', 'km', 'g', 'pages', 'glasses'];
+
+const UNIT_ALIAS_MAP = {
+  kg: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg', 'кг': 'kg',
+  km: 'km', kms: 'km', kilometer: 'km', kilometers: 'km', kilometre: 'km', kilometres: 'km', 'км': 'km',
+  g: 'g', gr: 'g', gram: 'g', grams: 'g', 'г': 'g', 'гр': 'g', 'грамм': 'g', 'грамма': 'g', 'граммов': 'g',
+  page: 'pages', pages: 'pages', pg: 'pages', pgs: 'pages', 'стр': 'pages', 'страница': 'pages', 'страницы': 'pages', 'страниц': 'pages', 'страницу': 'pages',
+  glass: 'glasses', glasses: 'glasses', cup: 'glasses', cups: 'glasses', 'стакан': 'glasses', 'стакана': 'glasses', 'стаканов': 'glasses',
+  min: 'min', mins: 'min', minute: 'min', minutes: 'min', 'мин': 'min', 'минута': 'min', 'минуты': 'min', 'минут': 'min'
+};
+
+export function normalizeUnit(raw) {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (!clean) return '';
+  return UNIT_ALIAS_MAP[clean] || clean.slice(0, 18);
+}
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const GENERIC_UNIT_PATTERNS = [
+  { unit: 'kg', re: new RegExp(`(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*(?:kg|kilos?|kilograms?|кг)(?![\\p{L}])`, 'iu') },
+  { unit: 'km', re: new RegExp(`(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*(?:kms?|kilomet(?:er|re)s?|км)(?![\\p{L}])`, 'iu') },
+  { unit: 'pages', re: new RegExp(`(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*(?:pages?|pgs?|стр\\.?|страниц[уыа]?)(?![\\p{L}])`, 'iu') },
+  { unit: 'glasses', re: new RegExp(`(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*(?:glass(?:es)?|cups?|стакан(?:а|ов)?)(?![\\p{L}])`, 'iu') },
+  { unit: 'g', re: new RegExp(`(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*(?:grams?|gr|g|грамм(?:а|ов)?|гр)(?![\\p{L}])`, 'iu') }
+];
+
+/**
+ * Extracts a numeric measurement & unit from natural speech/text
+ * (supports preset units kg, km, g, pages, glasses, min plus any custom area units).
+ */
+export function extractNumericMetric(text, areas = []) {
+  const s = String(text || '');
+  if (!s.trim()) return null;
+
+  // 1. Check any custom units defined on user's Focus Areas first (excluding min which is handled via duration)
+  const customUnits = [];
+  for (const a of (areas || [])) {
+    const u = a?.metric?.enabled && a.metric.unit ? String(a.metric.unit).trim() : '';
+    if (u && !['min', 'kg', 'km', 'g', 'pages', 'glasses'].includes(normalizeUnit(u))) {
+      customUnits.push(u);
+    }
+  }
+  for (const custom of customUnits) {
+    const base = escapeRegExp(custom);
+    const singular = custom.endsWith('s') && custom.length > 2 ? escapeRegExp(custom.slice(0, -1)) : null;
+    const unitAlt = singular ? `(?:${base}|${singular})` : base;
+    const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s*${unitAlt}(?![\\p{L}])`, 'iu');
+    const m = s.match(re);
+    if (m) {
+      const val = parseNumberWord(m[1]);
+      if (val != null && Number.isFinite(val) && val > 0) {
+        return { value: Math.round(val * 100) / 100, unit: custom, raw: m[0].trim() };
+      }
+    }
+  }
+
+  // 2. Check built-in preset non-duration units
+  for (const { unit, re } of GENERIC_UNIT_PATTERNS) {
+    const m = s.match(re);
+    if (m) {
+      const val = parseNumberWord(m[1]);
+      if (val != null && Number.isFinite(val) && val > 0) {
+        return { value: Math.round(val * 100) / 100, unit, raw: m[0].trim() };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function formatDateKeyLocal(dateObj) {
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function parseDateKeyLocal(key) {
+  const m = String(key || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) {
+    const now = new Date();
+    now.setHours(12, 0, 0, 0);
+    return now;
+  }
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0);
+}
+
+export function shiftDateKey(baseKey, deltaDays) {
+  const d = parseDateKeyLocal(baseKey);
+  d.setDate(d.getDate() + deltaDays);
+  return formatDateKeyLocal(d);
+}
+
+const WEEKDAY_INDEX = {
+  sunday: 0, sun: 0, 'воскресенье': 0, zondag: 0, domingo: 0, sonntag: 0, dimanche: 0,
+  monday: 1, mon: 1, 'понедельник': 1, maandag: 1, lunes: 1, montag: 1, lundi: 1,
+  tuesday: 2, tue: 2, tues: 2, 'вторник': 2, dinsdag: 2, martes: 2, dienstag: 2, mardi: 2,
+  wednesday: 3, wed: 3, 'среду': 3, 'среда': 3, woensdag: 3, 'miércoles': 3, miercoles: 3, mittwoch: 3, mercredi: 3,
+  thursday: 4, thu: 4, thurs: 4, 'четверг': 4, donderdag: 4, jueves: 4, donnerstag: 4, jeudi: 4,
+  friday: 5, fri: 5, 'пятницу': 5, 'пятница': 5, vrijdag: 5, viernes: 5, freitag: 5, vendredi: 5,
+  saturday: 6, sat: 6, 'субботу': 6, 'суббота': 6, zaterdag: 6, 'sábado': 6, sabado: 6, samstag: 6, samedi: 6
+};
+
+const TEMPORAL_DAY_BEFORE_YESTERDAY_RE =
+  /(?:^|[^\p{L}])(?:(?:the\s+)?day\s+before\s+yesterday|позавчера|eergisteren|anteayer|vorgestern|avant[\s-]hier)(?![\p{L}])/iu;
+
+const TEMPORAL_YESTERDAY_RE =
+  /(?:^|[^\p{L}])(?:yesterday(?:\s+(?:morning|afternoon|evening|night))?|last\s+night|вчера(?:\s+(?:утром|днём|днем|вечером|ночью))?|прошлой\s+ночью|gisteren|gisteravond|ayer|anoche|gestern|gestern\s+abend|hier|hier\s+soir)(?![\p{L}])/iu;
+
+const TEMPORAL_TODAY_RE =
+  /(?:^|[^\p{L}])(?:today|this\s+(?:morning|afternoon|evening)|tonight|сегодня|vandaag|hoy|heute|aujourd['’]?hui)(?![\p{L}])/iu;
+
+const TEMPORAL_DAYS_AGO_RE = new RegExp(
+  `(?:^|[^\\p{L}\\p{N}])(${NUM_WORD_PATTERN})\\s+(?:days?\\s+ago|дн(?:я|ей)\\s+назад|dagen\\s+geleden|d[ií]as\\s+atr[aá]s|vor\\s+\\d+\\s+tagen)(?![\\p{L}])`,
+  'iu'
+);
+
+const TEMPORAL_WEEKDAY_RE =
+  /(?:^|[^\p{L}])(?:(?:on|last|в|во|op|el|am)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)(?![\p{L}])/iu;
+
+/**
+ * Detects natural temporal cues ("yesterday", "last night", "2 days ago", "on Monday")
+ * and returns the resolved YYYY-MM-DD date, offset, and cleaned text with the cue removed.
+ */
+export function extractTemporalDate(text, todayKey = formatDateKeyLocal(new Date())) {
+  const s = String(text || '');
+  const baseKey = todayKey || formatDateKeyLocal(new Date());
+
+  let m = s.match(TEMPORAL_DAY_BEFORE_YESTERDAY_RE);
+  if (m) {
+    return {
+      date: shiftDateKey(baseKey, -2),
+      offsetDays: -2,
+      explicit: true,
+      label: '2 days ago',
+      cleaned: s.replace(TEMPORAL_DAY_BEFORE_YESTERDAY_RE, ' ').replace(/\s+/g, ' ').trim()
+    };
+  }
+
+  m = s.match(TEMPORAL_DAYS_AGO_RE);
+  if (m) {
+    const n = Math.round(parseNumberWord(m[1]) || 0);
+    if (n >= 1 && n <= 30) {
+      return {
+        date: shiftDateKey(baseKey, -n),
+        offsetDays: -n,
+        explicit: true,
+        label: n === 1 ? 'yesterday' : `${n} days ago`,
+        cleaned: s.replace(TEMPORAL_DAYS_AGO_RE, ' ').replace(/\s+/g, ' ').trim()
+      };
+    }
+  }
+
+  m = s.match(TEMPORAL_YESTERDAY_RE);
+  if (m) {
+    return {
+      date: shiftDateKey(baseKey, -1),
+      offsetDays: -1,
+      explicit: true,
+      label: /last\s+night|прошлой\s+ночью|anoche|hier\s+soir/iu.test(m[0]) ? 'last night' : 'yesterday',
+      cleaned: s.replace(TEMPORAL_YESTERDAY_RE, ' ').replace(/\s+/g, ' ').trim()
+    };
+  }
+
+  m = s.match(TEMPORAL_TODAY_RE);
+  if (m) {
+    return {
+      date: baseKey,
+      offsetDays: 0,
+      explicit: true,
+      label: 'today',
+      cleaned: s.replace(TEMPORAL_TODAY_RE, ' ').replace(/\s+/g, ' ').trim()
+    };
+  }
+
+  m = s.match(TEMPORAL_WEEKDAY_RE);
+  if (m) {
+    const targetDay = WEEKDAY_INDEX[m[1].toLowerCase()];
+    if (targetDay != null) {
+      const ref = parseDateKeyLocal(baseKey);
+      const curDay = ref.getDay();
+      let diff = (curDay - targetDay + 7) % 7;
+      if (diff === 0) diff = 7;
+      return {
+        date: shiftDateKey(baseKey, -diff),
+        offsetDays: -diff,
+        explicit: true,
+        label: m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase(),
+        cleaned: s.replace(TEMPORAL_WEEKDAY_RE, ' ').replace(/\s+/g, ' ').trim()
+      };
+    }
+  }
+
+  return { date: null, offsetDays: null, explicit: false, label: null, cleaned: s.trim() };
+}
+
+const LOW_ENERGY_RE =
+  /(?:^|[^\p{L}])(?:exhausted|really\s+tired|so\s+tired|tired|drained|burnt\s+out|burned\s+out|low\s+energy|no\s+energy|sleepy|fatigued|wiped\s+out|stressed|overwhelmed|anxious|rough\s+day|hard\s+day|tough\s+day|long\s+day|sick|headache|feeling\s+low|resting\s+day|rest\s+day|too\s+tired|didn'?t\s+have\s+energy|skipped\s+today|устал[аи]?|выгорел[аи]?|нет\s+сил|мало\s+сил|стресс|тяж[её]лый\s+день|moe|uitgeput|cansad[oa]|agotad[oa]|m[uü]de|ersch[oö]pft|fatigu[eé]e?|[eé]puis[eé]e?|шаршадым)(?![\p{L}])/iu;
+
+const HIGH_ENERGY_RE =
+  /(?:^|[^\p{L}])(?:energized|energised|full\s+of\s+energy|high\s+energy|so\s+much\s+energy|pumped|feeling\s+(?:great|amazing|strong|awesome|energized|fantastic)|super\s+productive|crushed\s+it|great\s+energy|strong\s+day|полон\s+сил|полна\s+сил|много\s+энергии|бодр(?:ый|ая|о)|vol\s+energie|con\s+mucha\s+energ[ií]a|voller\s+energie|plein\s+d'[\u00e9e]nergie)(?![\p{L}])/iu;
+
+const STEADY_ENERGY_RE =
+  /(?:^|[^\p{L}])(?:steady\s+(?:day|energy)|feeling\s+(?:steady|calm|okay|ok|balanced|peaceful)|calm\s+day|balanced\s+day|normal\s+energy|спокойный\s+день|ровно|rustige\s+dag|tranquil[oa])(?![\p{L}])/iu;
+
+/**
+ * Infers quiet daily energy level ('low' | 'steady' | 'high' | null) from natural wording & tone.
+ */
+export function inferEnergyLevel(text) {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  if (LOW_ENERGY_RE.test(s)) return 'low';
+  if (HIGH_ENERGY_RE.test(s)) return 'high';
+  if (STEADY_ENERGY_RE.test(s)) return 'steady';
+  return null;
+}
+
 export function tokenize(text) {
   return String(text || '')
     .toLowerCase()
@@ -305,6 +523,9 @@ export function matchArea(text, areas) {
   if (!tokens.length) return { areaId: null, score: 0 };
   const tokenSet = new Set(tokens);
 
+  const metricHit = extractNumericMetric(text, areas);
+  const metricUnitNorm = metricHit ? normalizeUnit(metricHit.unit) : '';
+
   let bestId = null;
   let bestScore = 0;
 
@@ -331,16 +552,20 @@ export function matchArea(text, areas) {
       }
     }
 
+    // Boost score when the user spoke a number with the exact unit this focus area tracks
+    if (metricUnitNorm) {
+      const tracksUnit =
+        (area.metric?.enabled && normalizeUnit(area.metric.unit) === metricUnitNorm) ||
+        (metricUnitNorm === 'kg' && area.tracksWeight);
+      if (tracksUnit) {
+        score += 2.2;
+      }
+    }
+
     if (score > bestScore) {
       bestScore = score;
       bestId = area.id;
     }
-  }
-
-  // Weight-only mentions match any area that tracks weight
-  if (!bestId && extractWeight(text) != null) {
-    const weightArea = areas.find(a => a.tracksWeight);
-    if (weightArea) return { areaId: weightArea.id, score: 2 };
   }
 
   return bestScore >= 1 ? { areaId: bestId, score: bestScore } : { areaId: null, score: 0 };
@@ -388,6 +613,7 @@ function cleanActivityText(text, { stripDurations = false } = {}) {
   let s = String(text || '').trim();
   s = s.replace(CORRECTION_START_RE, '').trim();
   s = s.replace(/^(?:and|then|also|so|but|well|just|i\s+also|i\s+just)\s+/iu, '').trim();
+  s = s.replace(/^(?:i\s+)?forgot\s+to\s+(?:log|add|record|track)\s+(?:my\s+)?/iu, '').trim();
   s = s.replace(/^(?:update|change|fix|set)\s+(?:my\s+)?/iu, '').trim();
 
   if (stripDurations) {
@@ -408,7 +634,8 @@ function cleanActivityText(text, { stripDurations = false } = {}) {
 const SUGGEST_IGNORE_VERBS = new Set([
   'practised', 'practiced', 'practice', 'practise', 'played', 'play', 'playing',
   'watched', 'watch', 'listened', 'listen', 'finished', 'completed', 'started',
-  'worked', 'tried', 'attended', 'took', 'taking', 'called', 'talked', 'spoke'
+  'worked', 'tried', 'attended', 'took', 'taking', 'called', 'talked', 'spoke',
+  'drank', 'drink', 'ate', 'eat', 'weighed', 'weigh', 'forgot', 'logged', 'log'
 ]);
 
 /**
@@ -423,6 +650,126 @@ export function suggestAreaName(text) {
   // Prefer noun-like or meaningful words (up to 2 words)
   const picked = words.slice(0, 2).map(w => w.charAt(0).toUpperCase() + w.slice(1));
   return picked.join(' ');
+}
+
+const COLD_START_CATALOG = [
+  {
+    match: /fit|gym|work\s*out|run|ran|walk|jog|yoga|pilates|swim|cycl|bike|lift|stretch|exercise|sport|train|тренир|фитнес|бег|йог/i,
+    area: { name: 'Movement', icon: '🏃', color: '#0f766e', description: 'workout, gym, walk, run, yoga, stretching', goalDays: 3, metric: { enabled: true, unit: 'min', mode: 'sum', target: 30 } }
+  },
+  {
+    match: /weigh|weight|kg|kilo|body|вес/i,
+    area: { name: 'Body Weight', icon: '⚖️', color: '#0891b2', description: 'weight, weigh-in, kg', goalDays: 3, metric: { enabled: true, unit: 'kg', mode: 'latest', target: null } }
+  },
+  {
+    match: /water|hydrat|glass|drink|drank|вода|стакан/i,
+    area: { name: 'Hydration', icon: '💧', color: '#2563eb', description: 'water, glasses, hydration', goalDays: 5, metric: { enabled: true, unit: 'glasses', mode: 'sum', target: 8 } }
+  },
+  {
+    match: /read|book|page|novel|chapter|kindle|article|читал|книг/i,
+    area: { name: 'Reading', icon: '📖', color: '#d97706', description: 'reading, books, pages, articles', goalDays: 4, metric: { enabled: true, unit: 'pages', mode: 'sum', target: 20 } }
+  },
+  {
+    match: /study|learn|course|class|lecture|homework|exam|language|duolingo|code|coding|учеб|учил|курс/i,
+    area: { name: 'Study & Learning', icon: '📚', color: '#4f46e5', description: 'study, course, practice, language, learning', goalDays: 4, metric: { enabled: true, unit: 'min', mode: 'sum', target: 45 } }
+  },
+  {
+    match: /work|job|meeting|email|project|client|focus|deep\s+work|работ|проект|встреч/i,
+    area: { name: 'Deep Work', icon: '💼', color: '#2563eb', description: 'work, focus, project, meetings, tasks', goalDays: 5, metric: { enabled: true, unit: 'min', mode: 'sum', target: 90 } }
+  },
+  {
+    match: /meditat|breath|mindful|journal|rest|sleep|nap|relax|self[\s-]?care|медитац|отдых|сон/i,
+    area: { name: 'Mindful Rest', icon: '🌿', color: '#16a34a', description: 'meditation, breathing, journal, rest, sleep', goalDays: 4, metric: { enabled: false, unit: '', mode: 'sum', target: null } }
+  },
+  {
+    match: /protein|meal|cook|food|nutrition|salad|eat|ate|готов|еда|белок/i,
+    area: { name: 'Nourishment', icon: '🍳', color: '#ea580c', description: 'cooking, meals, protein, nutrition', goalDays: 5, metric: { enabled: true, unit: 'g', mode: 'sum', target: null } }
+  }
+];
+
+const COLD_START_COMPLEMENTS = [
+  { name: 'Movement', icon: '🏃', color: '#0f766e', description: 'walk, workout, yoga, stretching', goalDays: 3, metric: { enabled: true, unit: 'min', mode: 'sum', target: 30 } },
+  { name: 'Mindful Rest', icon: '🌿', color: '#16a34a', description: 'rest, breathing, journal, unwind', goalDays: 4, metric: { enabled: false, unit: '', mode: 'sum', target: null } },
+  { name: 'Reading', icon: '📖', color: '#d97706', description: 'books, articles, pages', goalDays: 4, metric: { enabled: true, unit: 'pages', mode: 'sum', target: 15 } },
+  { name: 'Deep Work', icon: '💼', color: '#2563eb', description: 'focus, work, creative projects', goalDays: 4, metric: { enabled: false, unit: '', mode: 'sum', target: null } }
+];
+
+/**
+ * Generates 2–4 clean Focus Area suggestions tailored to a first-time user's spoken/typed log.
+ */
+export function suggestAreasFromTranscript(transcript, ops = []) {
+  const suggestions = [];
+  const seen = new Set();
+  const palette = ['#0f766e', '#2563eb', '#16a34a', '#d97706', '#0891b2', '#ea580c', '#4f46e5'];
+
+  const pushSuggestion = (item, fromUser = true) => {
+    const key = String(item.name || '').trim().toLowerCase();
+    if (!key || seen.has(key) || suggestions.length >= 4) return;
+    seen.add(key);
+    suggestions.push({
+      name: item.name,
+      icon: item.icon || '✨',
+      color: item.color || palette[suggestions.length % palette.length],
+      description: item.description || '',
+      goalDays: item.goalDays ?? 3,
+      metric: item.metric ? { ...item.metric } : { enabled: false, unit: '', mode: 'sum', target: null },
+      fromUser
+    });
+  };
+
+  // 1. Match each parsed operation to a tailored area suggestion
+  for (const op of (ops || [])) {
+    const sample = `${op.text || ''} ${op.suggestedAreaName || ''} ${op.metricUnit || ''}`;
+    const catalogHit = COLD_START_CATALOG.find(entry => entry.match.test(sample));
+    if (catalogHit) {
+      const cloned = {
+        ...catalogHit.area,
+        metric: { ...catalogHit.area.metric }
+      };
+      // Honor explicit unit spoken by the user (e.g. "ran 5 km" -> km instead of min)
+      if (op.metricUnit && op.metricValue != null) {
+        cloned.metric = {
+          enabled: true,
+          unit: op.metricUnit,
+          mode: op.metricUnit === 'kg' ? 'latest' : 'sum',
+          target: op.metricUnit === 'kg' ? null : cloned.metric.target
+        };
+      }
+      pushSuggestion(cloned, true);
+    } else {
+      const name = (op.suggestedAreaName || suggestAreaName(op.text || '')).trim();
+      if (name && name !== 'General') {
+        const hasUnit = Boolean(op.metricUnit && op.metricValue != null);
+        pushSuggestion({
+          name,
+          icon: '✨',
+          color: palette[suggestions.length % palette.length],
+          description: name.toLowerCase(),
+          goalDays: 3,
+          metric: hasUnit
+            ? { enabled: true, unit: op.metricUnit, mode: op.metricUnit === 'kg' ? 'latest' : 'sum', target: null }
+            : (op.min ? { enabled: true, unit: 'min', mode: 'sum', target: null } : { enabled: false, unit: '', mode: 'sum', target: null })
+        }, true);
+      }
+    }
+  }
+
+  // 2. Also scan full transcript for any catalog cue if ops didn't yield enough
+  if (suggestions.length < 2 && transcript) {
+    for (const entry of COLD_START_CATALOG) {
+      if (entry.match.test(transcript)) {
+        pushSuggestion(entry.area, true);
+      }
+    }
+  }
+
+  // 3. Pad gently to at least 2–3 calm balanced suggestions so new users can build a space in 1 click
+  for (const comp of COLD_START_COMPLEMENTS) {
+    if (suggestions.length >= 3) break;
+    pushSuggestion(comp, false);
+  }
+
+  return suggestions.slice(0, 4);
 }
 
 function hasMeaningfulContent(text) {
@@ -604,35 +951,68 @@ function buildDisplayText(rawText, area, min, existingText) {
  * @param {Array<{id:string, areaId:string, text:string, min?:number|null, kg?:number|null}>} existingTodayEntries
  * @returns {Array<{action:'add'|'update'|'delete', targetId:string|null, areaId:string, suggestedAreaName?:string|null, text:string, min:number|null, kg:number|null, note?:string}>}
  */
-export function parseTranscriptLocal(transcript, areas = [], existingTodayEntries = []) {
+export function parseTranscriptLocal(transcript, areas = [], existingTodayEntries = [], options = {}) {
   const { text: stripped } = stripTriggerWord(transcript);
   if (!stripped) return [];
+
+  const todayKey = options.todayDate || formatDateKeyLocal(new Date());
+  const defaultDate = options.activeDate || todayKey;
 
   const clauses = splitClauses(stripped);
   if (!clauses.length) return [];
 
   const areaById = new Map(areas.map(a => [a.id, a]));
-  const operations = []; // list of { action, targetId, areaId, text, min, kg, suggestedAreaName, note }
+  const operations = [];
+
+  // Track inherited temporal date across clauses (e.g. "Yesterday I ran 5 km and read 20 pages")
+  let inheritedDate = defaultDate;
 
   // Pre-analyze every clause so we can look ahead cleanly
   const analyzed = clauses.map((raw) => {
-    const inline = resolveInlineCorrection(raw);
-    const effectiveRaw = inline ? inline.text : raw;
+    const temp = extractTemporalDate(raw, todayKey);
+    if (temp.explicit && temp.date) {
+      inheritedDate = temp.date;
+    }
+    const clauseDate = temp.explicit && temp.date ? temp.date : inheritedDate;
+    const withoutTemporal = temp.explicit ? (temp.cleaned || raw) : raw;
+
+    const inline = resolveInlineCorrection(withoutTemporal);
+    const effectiveRaw = inline ? inline.text : withoutTemporal;
     const min = inline && inline.min != null ? inline.min : extractDuration(effectiveRaw);
-    const kg = extractWeight(effectiveRaw);
+    const metricHit = extractNumericMetric(effectiveRaw, areas);
+    const kg = metricHit && normalizeUnit(metricHit.unit) === 'kg'
+      ? metricHit.value
+      : extractWeight(effectiveRaw);
     const areaHit = matchArea(effectiveRaw, areas);
+    const matchedArea = areaHit.areaId ? areaById.get(areaHit.areaId) : null;
+
+    // Resolve generic metric value & unit cleanly
+    let metricValue = metricHit ? metricHit.value : null;
+    let metricUnit = metricHit ? metricHit.unit : null;
+    if (metricValue == null && min != null && matchedArea?.metric?.enabled && normalizeUnit(matchedArea.metric.unit) === 'min') {
+      metricValue = min;
+      metricUnit = matchedArea.metric.unit || 'min';
+    } else if (metricValue != null && matchedArea?.metric?.enabled && normalizeUnit(matchedArea.metric.unit) === normalizeUnit(metricUnit)) {
+      metricUnit = matchedArea.metric.unit;
+    }
+
     const hasCorrCue = Boolean(inline?.isCorrection) || CORRECTION_ANY_RE.test(raw);
     const isNeg = !inline && NEGATION_RE.test(raw);
     const isDelVerb = DELETE_INTENT_RE.test(raw);
-    const isRepLead = REPLACEMENT_LEAD_RE.test(raw.replace(CORRECTION_START_RE, '').trim());
+    const isRepLead = REPLACEMENT_LEAD_RE.test(withoutTemporal.replace(CORRECTION_START_RE, '').trim());
     const hasContent = hasMeaningfulContent(effectiveRaw);
-    const isPureFiller = !areaHit.areaId && min == null && kg == null && !hasContent;
+    const isPureFiller = !areaHit.areaId && min == null && kg == null && metricValue == null && !hasContent;
 
     return {
       raw,
       effectiveRaw,
+      date: clauseDate,
+      dateExplicit: temp.explicit,
+      dateLabel: temp.label,
       min,
       kg,
+      metricValue,
+      metricUnit,
       negatedMin: inline?.negatedMin ?? null,
       areaId: areaHit.areaId,
       hasCorrCue,
@@ -667,9 +1047,9 @@ export function parseTranscriptLocal(transcript, areas = [], existingTodayEntrie
       const nextIsReplacement = next && !next.isNeg && !next.isDelVerb && (
         next.isRepLead ||
         next.hasCorrCue ||
-        (!next.areaId && (next.min != null || next.kg != null)) ||
+        (!next.areaId && (next.min != null || next.kg != null || next.metricValue != null)) ||
         (seg.areaId && next.areaId === seg.areaId) ||
-        (!next.hasContent && next.min != null)
+        (!next.hasContent && (next.min != null || next.metricValue != null))
       );
 
       if (nextIsReplacement && !seg.isDelVerb) {
@@ -687,7 +1067,7 @@ export function parseTranscriptLocal(transcript, areas = [], existingTodayEntrie
         { areaId: seg.areaId, negatedAreaId: pendingCorr?.negatedAreaId, negatedMin: seg.min }
       );
       const addOps = operations.filter(op => op.action === 'add');
-      if (draftIdx >= 0 && (seg.areaId || seg.min != null || pendingCorr?.active)) {
+      if (draftIdx >= 0 && (seg.areaId || seg.min != null || seg.metricValue != null || pendingCorr?.active)) {
         const targetDraft = addOps[draftIdx];
         const realIdx = operations.indexOf(targetDraft);
         if (realIdx >= 0) operations.splice(realIdx, 1);
@@ -703,9 +1083,12 @@ export function parseTranscriptLocal(transcript, areas = [], existingTodayEntrie
             action: 'delete',
             targetId: existing.id,
             areaId: existing.areaId,
+            date: existing.date || seg.date,
             text: existing.text,
             min: existing.min ?? null,
             kg: existing.kg ?? null,
+            metricValue: existing.metricValue ?? existing.kg ?? null,
+            metricUnit: existing.metricUnit ?? (existing.kg != null ? 'kg' : null),
             suggestedAreaName: null,
             note: `Removed "${existing.text}"`
           });
@@ -717,7 +1100,7 @@ export function parseTranscriptLocal(transcript, areas = [], existingTodayEntrie
 
     // 3. Correction or replacement clause ("it was two hours", "actually fitness was 2 hours", "change fitness from 1h to 2h")
     const isCorrectionFlow = Boolean(pendingCorr?.active) || seg.hasCorrCue || seg.isRepLead;
-    const isDurationOnlyFollowup = !seg.areaId && !seg.hasContent && (seg.min != null || seg.kg != null);
+    const isDurationOnlyFollowup = !seg.areaId && !seg.hasContent && (seg.min != null || seg.kg != null || seg.metricValue != null);
 
     if (isCorrectionFlow || isDurationOnlyFollowup) {
       const addOps = operations.filter(op => op.action === 'add');
@@ -741,22 +1124,26 @@ export function parseTranscriptLocal(transcript, areas = [], existingTodayEntrie
         const target = addOps[draftIdx];
         if (seg.min != null) target.min = seg.min;
         if (seg.kg != null) target.kg = seg.kg;
+        if (seg.metricValue != null) {
+          target.metricValue = seg.metricValue;
+          target.metricUnit = seg.metricUnit;
+        } else if (seg.min != null && target.metricUnit && normalizeUnit(target.metricUnit) === 'min') {
+          target.metricValue = seg.min;
+        }
         if (seg.areaId && seg.areaId !== target.areaId) {
           target.areaId = seg.areaId;
           target.suggestedAreaName = null;
         }
-        // Refresh text cleanly if the correction also gave a better activity description
         if (seg.hasContent && !seg.isRepLead) {
           target.text = buildDisplayText(seg.effectiveRaw, areaById.get(target.areaId), target.min, target.text);
         } else {
-          // Ensure stale duration numbers aren't lingering in target.text
           target.text = buildDisplayText(target.text, areaById.get(target.areaId), target.min, target.text);
         }
         pendingCorr = null;
         continue;
       }
 
-      // Otherwise check today's already-logged entries (follow-up self-correction!)
+      // Otherwise check already-logged entries (follow-up self-correction!)
       const existing = findMatchingExisting(existingTodayEntries, corrCtx);
       const shouldUpdateExisting = existing && (
         Boolean(pendingCorr?.active) ||
@@ -770,34 +1157,49 @@ export function parseTranscriptLocal(transcript, areas = [], existingTodayEntrie
         const newMin = seg.min != null ? seg.min : (existing.min ?? null);
         const newKg = seg.kg != null ? seg.kg : (existing.kg ?? null);
         const areaObj = areaById.get(newAreaId);
+        let newMetricValue = seg.metricValue != null ? seg.metricValue : (existing.metricValue ?? existing.kg ?? null);
+        let newMetricUnit = seg.metricUnit != null ? seg.metricUnit : (existing.metricUnit ?? (existing.kg != null ? 'kg' : null));
+        if (seg.min != null && areaObj?.metric?.enabled && normalizeUnit(areaObj.metric.unit) === 'min') {
+          newMetricValue = seg.min;
+          newMetricUnit = areaObj.metric.unit;
+        }
         const newText = (seg.hasContent && !seg.isRepLead && !seg.isPureFiller)
           ? buildDisplayText(seg.effectiveRaw, areaObj, newMin, existing.text)
           : existing.text;
 
-        // Avoid pushing duplicate update ops for the same existing entry in one pass
         const prevUpdate = operations.find(op => op.action === 'update' && op.targetId === existing.id);
         if (prevUpdate) {
           prevUpdate.areaId = newAreaId;
           prevUpdate.min = newMin;
           prevUpdate.kg = newKg;
+          prevUpdate.metricValue = newMetricValue;
+          prevUpdate.metricUnit = newMetricUnit;
           prevUpdate.text = newText;
         } else {
           operations.push({
             action: 'update',
             targetId: existing.id,
             areaId: newAreaId,
+            date: existing.date || seg.date,
             text: newText,
             min: newMin,
             kg: newKg,
+            metricValue: newMetricValue,
+            metricUnit: newMetricUnit,
             suggestedAreaName: null,
-            note: buildUpdateNote(existing, { min: newMin, kg: newKg, areaId: newAreaId }, areaById)
+            note: buildUpdateNote(existing, {
+              min: newMin,
+              kg: newKg,
+              metricValue: newMetricValue,
+              metricUnit: newMetricUnit,
+              areaId: newAreaId
+            }, areaById)
           });
         }
         pendingCorr = null;
         continue;
       }
 
-      // Correction cue used for a brand-new item not logged yet — clear pending and add normally
       pendingCorr = null;
     }
 
@@ -805,15 +1207,18 @@ export function parseTranscriptLocal(transcript, areas = [], existingTodayEntrie
     const areaId = seg.areaId || INBOX_ID;
     const areaObj = areaById.get(areaId);
     const displayText = buildDisplayText(seg.effectiveRaw, areaObj, seg.min, null);
-    if (!displayText && seg.min == null && seg.kg == null) continue;
+    if (!displayText && seg.min == null && seg.kg == null && seg.metricValue == null) continue;
 
     operations.push({
       action: 'add',
       targetId: null,
       areaId,
+      date: seg.date,
       text: displayText,
       min: seg.min,
       kg: seg.kg,
+      metricValue: seg.metricValue,
+      metricUnit: seg.metricUnit,
       suggestedAreaName: areaId === INBOX_ID ? suggestAreaName(seg.effectiveRaw) : null,
       note: areaId === INBOX_ID ? 'Placed in Other / Inbox' : null
     });
@@ -832,7 +1237,10 @@ function buildUpdateNote(existing, next, areaById) {
   if (existing.min !== next.min && next.min != null) {
     parts.push(`${formatMinShort(existing.min)} → ${formatMinShort(next.min)}`);
   }
-  if (existing.kg !== next.kg && next.kg != null) {
+  if (next.metricValue != null && next.metricUnit && normalizeUnit(next.metricUnit) !== 'min' && existing.metricValue !== next.metricValue) {
+    const prevVal = existing.metricValue ?? existing.kg;
+    parts.push(`${prevVal != null ? `${prevVal} ${next.metricUnit} → ` : ''}${next.metricValue} ${next.metricUnit}`);
+  } else if (existing.kg !== next.kg && next.kg != null) {
     parts.push(`${existing.kg ? existing.kg + ' kg → ' : ''}${next.kg} kg`);
   }
   if (existing.areaId !== next.areaId) {
@@ -842,52 +1250,77 @@ function buildUpdateNote(existing, next, areaById) {
   return parts.length ? `Updated (${parts.join(', ')})` : 'Updated existing entry';
 }
 
+function formatAreaPromptLine(a) {
+  let metricDesc = '';
+  if (a.metric?.enabled && a.metric.unit) {
+    const modeTxt = a.metric.mode === 'latest' ? 'latest value' : 'daily total';
+    const targetTxt = a.metric.target ? `, target ${a.metric.target} ${a.metric.unit}` : '';
+    metricDesc = ` (tracks numeric "${a.metric.unit}", ${modeTxt}${targetTxt})`;
+  } else if (a.tracksWeight) {
+    metricDesc = ' (tracks numeric "kg", latest value)';
+  }
+  return `- id: "${a.id}", name: "${a.name}"${a.description ? `, hints: "${a.description}"` : ''}${metricDesc}`;
+}
+
 /**
- * Builds the Anthropic prompt with the user's custom focus areas and today's existing entries.
+ * Builds the structured tracker prompt with custom focus areas, generic metrics, and temporal date context.
  */
-export function buildAiPrompt(transcript, areas = [], existingTodayEntries = []) {
+export function buildAiPrompt(transcript, areas = [], existingTodayEntries = [], options = {}) {
+  const todayKey = options.todayDate || formatDateKeyLocal(new Date());
+  const activeKey = options.activeDate || todayKey;
+
   const areasList = areas.length
-    ? areas.map(a => `- id: "${a.id}", name: "${a.name}"${a.description ? `, hints: "${a.description}"` : ''}${a.tracksWeight ? ' (tracks body weight kg)' : ''}`).join('\n')
+    ? areas.map(formatAreaPromptLine).join('\n')
     : '(The user has not created any focus areas yet. Put all activities in "__inbox__" with a helpful suggestedAreaName.)';
 
   const existingList = existingTodayEntries.length
     ? existingTodayEntries.map(e => {
         const areaName = areas.find(a => a.id === e.areaId)?.name || 'Other / Inbox';
-        return `- id: "${e.id}", areaId: "${e.areaId}" (${areaName}), text: "${e.text}", min: ${e.min ?? 'null'}, kg: ${e.kg ?? 'null'}`;
+        const mVal = e.metricValue ?? e.kg ?? null;
+        const mUnit = e.metricUnit ?? (e.kg != null ? 'kg' : null);
+        return `- id: "${e.id}", date: "${e.date || activeKey}", areaId: "${e.areaId}" (${areaName}), text: "${e.text}", min: ${e.min ?? 'null'}, metricValue: ${mVal ?? 'null'}, metricUnit: ${mUnit ? `"${mUnit}"` : 'null'}`;
       }).join('\n')
-    : '(None logged yet today.)';
+    : '(None logged yet for this day.)';
 
   return `You are a friendly, accurate personal daily tracker assistant.
 Analyze the user's spoken/typed note and convert it into structured tracker operations.
 
+TODAY'S DATE: ${todayKey}
+CURRENTLY VIEWED DATE: ${activeKey}
+
 USER'S CUSTOM FOCUS AREAS:
 ${areasList}
 
-ENTRIES ALREADY LOGGED TODAY:
+ENTRIES ALREADY LOGGED:
 ${existingList}
 
 RULES:
 1. Return ONLY a valid JSON array (no markdown fences, no commentary) of operation objects with these exact keys:
    - "action": "add" | "update" | "delete"
-   - "targetId": string id from ENTRIES ALREADY LOGGED TODAY (required for "update" and "delete"; null for "add")
+   - "targetId": string id from ENTRIES ALREADY LOGGED (required for "update" and "delete"; null for "add")
    - "areaId": one of the focus area ids above, OR "${INBOX_ID}" if the activity does not clearly fit any of the user's created focus areas
+   - "date": "YYYY-MM-DD" calendar date (default "${activeKey}"; if the user says "yesterday", "last night", "2 days ago", or a past weekday, compute the exact YYYY-MM-DD relative to TODAY'S DATE ${todayKey})
    - "suggestedAreaName": short 1-3 word suggested focus area name (in the user's language) ONLY when areaId is "${INBOX_ID}", otherwise null
-   - "text": clean, concise summary of the activity in the same language as the note (do NOT include filler like "oh sorry" or retracted durations)
+   - "text": clean, concise summary of the activity in the same language as the note (do NOT include filler like "oh sorry", temporal words like "yesterday", or retracted durations)
    - "min": total duration in minutes as an integer (e.g., "two hours" -> 120, "an hour and a half" -> 90), or null if no duration mentioned
-   - "kg": body weight in kg as a number, or null
+   - "metricValue": numeric value extracted from speech (e.g., 68.4 for "68.4 kg", 20 for "20 pages", 5.2 for "5.2 km", 6 for "6 glasses", 45 for "45 minutes" when area tracks min), or null
+   - "metricUnit": unit string (e.g. "kg", "min", "km", "g", "pages", "glasses", or custom area unit) when metricValue is present, else null
+   - "kg": body weight in kg as a number if unit is kg, otherwise null
    - "note": short human-readable note for updates/deletes (e.g., "Updated from 1h to 2h"), or null
 2. Mid-sentence self-correction: If the user corrects themselves inside this note (e.g. "I did fitness for 1 hour... oh sorry, I didn't do 1 hour, it was 2 hours"), emit ONLY the single corrected version and NEVER double-count or keep the retracted number.
-3. Follow-up self-correction: If the user is correcting, changing, or retracting an entry already in ENTRIES ALREADY LOGGED TODAY, use "action": "update" (or "delete") with its exact "targetId" so the existing entry is overwritten instead of duplicated.
+3. Follow-up self-correction: If the user is correcting, changing, or retracting an entry already in ENTRIES ALREADY LOGGED, use "action": "update" (or "delete") with its exact "targetId" so the existing entry is overwritten instead of duplicated.
 4. Never invent focus area ids that are not listed above. If an activity doesn't fit any listed focus area, use "${INBOX_ID}".
 
 USER NOTE:
 ${transcript}`;
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * Safely parses and validates the JSON array returned by an AI model.
  */
-export function parseAiOperations(rawText, areas = [], existingTodayEntries = []) {
+export function parseAiOperations(rawText, areas = [], existingTodayEntries = [], options = {}) {
   const cleaned = String(rawText || '')
     .replace(/```json|```/gi, '')
     .trim();
@@ -902,6 +1335,9 @@ export function parseAiOperations(rawText, areas = [], existingTodayEntries = []
   const parsed = JSON.parse(jsonStr);
   if (!Array.isArray(parsed)) throw new Error('Expected JSON array');
 
+  const todayKey = options.todayDate || formatDateKeyLocal(new Date());
+  const defaultDate = options.activeDate || todayKey;
+  const areaById = new Map(areas.map(a => [a.id, a]));
   const validAreaIds = new Set(areas.map(a => a.id));
   const existingById = new Map(existingTodayEntries.map(e => [String(e.id), e]));
   const result = [];
@@ -914,7 +1350,6 @@ export function parseAiOperations(rawText, areas = [], existingTodayEntries = []
 
     if ((action === 'update' || action === 'delete') && !existing) {
       if (action === 'delete') continue;
-      // Downgrade invalid update target to add
     }
 
     const effectiveAction = (action === 'update' && !existing) ? 'add' : action;
@@ -930,18 +1365,47 @@ export function parseAiOperations(rawText, areas = [], existingTodayEntries = []
     if (!text && effectiveAction !== 'delete') continue;
 
     const minNum = item.min != null && item.min !== '' ? Math.round(Number(item.min)) : null;
-    const kgNum = item.kg != null && item.kg !== '' ? Number(item.kg) : null;
+    const validMin = Number.isFinite(minNum) && minNum > 0 ? minNum : null;
+
+    const rawMetricVal = item.metricValue != null && item.metricValue !== ''
+      ? Number(item.metricValue)
+      : (item.kg != null && item.kg !== '' ? Number(item.kg) : null);
+    let metricValue = Number.isFinite(rawMetricVal) && rawMetricVal > 0 ? Math.round(rawMetricVal * 100) / 100 : null;
+    let metricUnit = item.metricUnit ? String(item.metricUnit).trim().slice(0, 18) : (item.kg != null && item.kg !== '' ? 'kg' : null);
+
+    const areaObj = areaById.get(areaId);
+    if (metricValue == null && validMin != null && areaObj?.metric?.enabled && normalizeUnit(areaObj.metric.unit) === 'min') {
+      metricValue = validMin;
+      metricUnit = areaObj.metric.unit || 'min';
+    }
+    if (metricValue != null && !metricUnit && areaObj?.metric?.enabled && areaObj.metric.unit) {
+      metricUnit = areaObj.metric.unit;
+    }
+
+    const kgNum = item.kg != null && item.kg !== ''
+      ? Number(item.kg)
+      : (metricValue != null && normalizeUnit(metricUnit) === 'kg' ? metricValue : null);
+    const validKg = Number.isFinite(kgNum) && kgNum > 0 ? kgNum : null;
+
+    // Validate date (prevent future dates beyond todayKey)
+    let opDate = typeof item.date === 'string' && ISO_DATE_RE.test(item.date.trim())
+      ? item.date.trim()
+      : (existing?.date || defaultDate);
+    if (opDate > todayKey) opDate = todayKey;
 
     result.push({
       action: effectiveAction,
       targetId: existing ? existing.id : null,
       areaId,
+      date: opDate,
       suggestedAreaName: areaId === INBOX_ID
         ? String(item.suggestedAreaName || suggestAreaName(text)).slice(0, 32)
         : null,
       text: text || existing?.text || 'Activity',
-      min: Number.isFinite(minNum) && minNum > 0 ? minNum : null,
-      kg: Number.isFinite(kgNum) && kgNum > 0 ? kgNum : null,
+      min: validMin,
+      kg: validKg,
+      metricValue,
+      metricUnit: metricValue != null ? metricUnit : null,
       note: item.note ? String(item.note).slice(0, 100) : null
     });
   }
@@ -1304,13 +1768,18 @@ export function hasTaskIntent(transcript, areas = [], existingTodayEntries = [])
   const { text: stripped } = stripTriggerWord(transcript);
   if (!stripped) return false;
   if (SUMMARY_QUERY_RE.test(stripped) && extractDuration(stripped) == null) return false;
-  if (FEELING_EXCLUSION_RE.test(stripped) && extractDuration(stripped) == null) return false;
+  if (FEELING_EXCLUSION_RE.test(stripped) && extractDuration(stripped) == null && extractNumericMetric(stripped, areas) == null) return false;
 
-  // 1. Explicit duration or body weight is a strong task/update signal
-  if (extractDuration(stripped) != null || extractWeight(stripped) != null) return true;
+  // 1. Explicit duration, body weight, or generic numeric metric is a strong task/update signal
+  if (
+    extractDuration(stripped) != null ||
+    extractWeight(stripped) != null ||
+    extractNumericMetric(stripped, areas) != null
+  ) return true;
 
-  // 2. Explicit completed-activity / task phrasing ("I did ...", "they did ...", "went to gym", "log ...")
+  // 2. Explicit completed-activity / task phrasing ("I did ...", "forgot to log ...", "went to gym", "log ...")
   if (TASK_ACTION_RE.test(stripped)) return true;
+  if (/\bforgot\s+to\s+(?:log|add|record|track)\b/iu.test(stripped)) return true;
 
   // 3. Follow-up retraction/correction referring to an existing entry logged today
   if (existingTodayEntries.length && (NEGATION_RE.test(stripped) || DELETE_INTENT_RE.test(stripped) || CORRECTION_ANY_RE.test(stripped))) {
@@ -1330,9 +1799,9 @@ export function hasTaskIntent(transcript, areas = [], existingTodayEntries = [])
 }
 
 /**
- * Removes pure conversational/compliment clauses from a mixed message
+ * Removes pure conversational/compliment/feeling clauses from a mixed message
  * (e.g., "You are so cute Lumi! I did fitness for 1 hour" -> "I did fitness for 1 hour")
- * so compliments never leak into Other / Inbox alongside real tasks.
+ * so compliments or pure mood notes never leak into Other / Inbox alongside real tasks.
  */
 export function extractTaskPortion(transcript, areas = [], existingTodayEntries = []) {
   const { text: stripped } = stripTriggerWord(transcript);
@@ -1341,12 +1810,15 @@ export function extractTaskPortion(transcript, areas = [], existingTodayEntries 
   if (clauses.length <= 1) return stripped;
 
   const kept = clauses.filter((c) => {
+    const isTaskClause = hasTaskIntent(c, areas, existingTodayEntries);
     const isPureChat =
       CALL_LUMI_ONLY_RE.test(c) ||
-      (COMPLIMENT_RE.test(c) && !hasTaskIntent(c, areas, existingTodayEntries)) ||
-      (HOW_ARE_YOU_RE.test(c) && !hasTaskIntent(c, areas, existingTodayEntries)) ||
-      (THANKS_RE.test(c) && !hasTaskIntent(c, areas, existingTodayEntries)) ||
-      (GREETING_RE.test(c) && !hasTaskIntent(c, areas, existingTodayEntries));
+      (COMPLIMENT_RE.test(c) && !isTaskClause) ||
+      (COMFORT_FEELING_RE.test(c) && !isTaskClause) ||
+      (inferEnergyLevel(c) != null && !isTaskClause) ||
+      (HOW_ARE_YOU_RE.test(c) && !isTaskClause) ||
+      (THANKS_RE.test(c) && !isTaskClause) ||
+      (GREETING_RE.test(c) && !isTaskClause);
     return !isPureChat;
   });
 
@@ -1365,6 +1837,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
   const lang = detectLanguage(stripped);
   const seed = stripped.length + existingTodayEntries.length;
   const isTask = hasTaskIntent(stripped, areas, existingTodayEntries);
+  const energy = inferEnergyLevel(stripped);
 
   // 1. Asking for today's summary ("what did I do today?")
   if (SUMMARY_QUERY_RE.test(stripped) && extractDuration(stripped) == null) {
@@ -1372,6 +1845,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       isCompanionOnly: true,
       mood: 'chat',
       lang,
+      energy,
       reply: buildDailySummaryReply(lang, areas, existingTodayEntries)
     };
   }
@@ -1382,16 +1856,18 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       isCompanionOnly: true,
       mood: 'blush',
       lang,
+      energy,
       reply: pickReply('call_lumi', lang, seed)
     };
   }
 
-  // 3. Compliments & affection -> Casper rosy pink/red blush & happy twirl!
+  // 3. Compliments & affection -> Casper rosy blush!
   if (COMPLIMENT_RE.test(stripped)) {
     return {
       isCompanionOnly: !isTask,
       mood: 'blush',
       lang,
+      energy,
       reply: pickReply('blush_compliment', lang, seed)
     };
   }
@@ -1402,17 +1878,22 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       isCompanionOnly: !isTask,
       mood: 'joy',
       lang,
+      energy: energy || 'high',
       reply: pickReply('playful_joy', lang, seed)
     };
   }
 
-  // 5. Tired, sad, stressed, hard day -> soothing lavender-blue comfort!
-  if (COMFORT_FEELING_RE.test(stripped)) {
+  // 5. Tired, sad, stressed, low energy, resting day -> calm comforting empathy (never guilt-tripping!)
+  if (COMFORT_FEELING_RE.test(stripped) || energy === 'low') {
+    const lowWithTaskReply = lang === 'ru'
+      ? 'Береги себя сегодня — я записала это, и даже маленький шаг на невысокой энергии очень важен.'
+      : 'Got it tucked in for you. Even small steps count on a low-energy day — rest when you need to.';
     return {
       isCompanionOnly: !isTask,
       mood: 'comfort',
       lang,
-      reply: pickReply('comfort_empathy', lang, seed)
+      energy: 'low',
+      reply: isTask ? lowWithTaskReply : pickReply('comfort_empathy', lang, seed)
     };
   }
 
@@ -1422,6 +1903,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       isCompanionOnly: !isTask,
       mood: 'chat',
       lang,
+      energy,
       reply: pickReply('how_are_you', lang, seed)
     };
   }
@@ -1432,6 +1914,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       isCompanionOnly: true,
       mood: 'chat',
       lang,
+      energy,
       reply: pickReply('identity_help', lang, seed)
     };
   }
@@ -1442,6 +1925,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       isCompanionOnly: true,
       mood: 'joy',
       lang,
+      energy,
       reply: pickReply('cheer_up', lang, seed)
     };
   }
@@ -1452,6 +1936,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       isCompanionOnly: true,
       mood: 'blush',
       lang,
+      energy,
       reply: pickReply('thanks', lang, seed)
     };
   }
@@ -1463,6 +1948,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       isCompanionOnly: true,
       mood: 'chat',
       lang,
+      energy,
       reply: pickReply(isNight ? 'goodnight' : 'greeting', lang, seed)
     };
   }
@@ -1475,6 +1961,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
       unsure: !/[?？]\s*$/.test(stripped),
       mood: 'chat',
       lang,
+      energy,
       reply: pickReply('casual_chat', lang, seed)
     };
   }
@@ -1483,57 +1970,78 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
 }
 
 /**
- * Builds an upgraded AI companion prompt so Claude acts as a true multilingual AI assistant:
- * understands conversation, emotions, compliments, questions, AND strictly distinguishes
- * real tasks/activities from casual words.
+ * Builds the upgraded anti-guilt AI companion prompt with generic metrics,
+ * temporal date parsing, quiet energy inference, and cold-start focus area suggestions.
  */
-export function buildCompanionAiPrompt(transcript, areas = [], existingTodayEntries = []) {
+export function buildCompanionAiPrompt(transcript, areas = [], existingTodayEntries = [], options = {}) {
+  const todayKey = options.todayDate || formatDateKeyLocal(new Date());
+  const activeKey = options.activeDate || todayKey;
+  const isColdStart = !areas.length;
+
   const areasList = areas.length
-    ? areas.map(a => `- id: "${a.id}", name: "${a.name}"${a.description ? `, hints: "${a.description}"` : ''}${a.tracksWeight ? ' (tracks body weight kg)' : ''}`).join('\n')
-    : '(No focus areas created yet. Put any real logged activities in "__inbox__" with a helpful suggestedAreaName.)';
+    ? areas.map(formatAreaPromptLine).join('\n')
+    : '(No focus areas created yet. Log real activities in "__inbox__" AND suggest 2-4 clean focus areas in "suggestedAreas" tailored to what the user just shared.)';
 
   const existingList = existingTodayEntries.length
     ? existingTodayEntries.map(e => {
         const areaName = areas.find(a => a.id === e.areaId)?.name || 'Other / Inbox';
-        return `- id: "${e.id}", areaId: "${e.areaId}" (${areaName}), text: "${e.text}", min: ${e.min ?? 'null'}, kg: ${e.kg ?? 'null'}`;
+        const mVal = e.metricValue ?? e.kg ?? null;
+        const mUnit = e.metricUnit ?? (e.kg != null ? 'kg' : null);
+        return `- id: "${e.id}", date: "${e.date || activeKey}", areaId: "${e.areaId}" (${areaName}), text: "${e.text}", min: ${e.min ?? 'null'}, metricValue: ${mVal ?? 'null'}, metricUnit: ${mUnit ? `"${mUnit}"` : 'null'}`;
       }).join('\n')
-    : '(None logged yet today.)';
+    : '(None logged yet for this day.)';
 
-  return `You are Lumi, a sweet, playful, emotionally expressive Casper-inspired friendly white ghost companion and personal AI assistant.
+  return `You are Lumi, a calm, warm, loyal Casper-inspired friendly white spirit companion in an anti-guilt daily habit tracker.
 You understand EVERY language and always reply naturally in the exact same language as the user.
+
+TODAY'S DATE: ${todayKey}
+CURRENTLY VIEWED DATE: ${activeKey}
 
 USER'S CUSTOM FOCUS AREAS:
 ${areasList}
 
-ENTRIES ALREADY LOGGED TODAY:
+ENTRIES ALREADY LOGGED:
 ${existingList}
 
 Return ONLY a single valid JSON object (no markdown fences, no extra text) with these exact keys:
 {
-  "reply": "Warm, natural, emotionally fitting 1-2 sentence reply from Lumi in the user's language (suitable to speak aloud).",
+  "reply": "Warm, concise, grounded 1-2 sentence reply from Lumi in the user's language (suitable to speak aloud). If logging to a past date like yesterday, gently confirm the date.",
   "mood": "blush" | "joy" | "comfort" | "chat" | "happy",
   "lang": "2-letter ISO language code of the user's message, e.g. en, ru, kk, nl, es, de, fr",
+  "energy": "low" | "steady" | "high" | null,
+  "suggestedAreas": ${isColdStart ? '[ /* 2-4 clean focus area objects: { "name", "icon", "description", "goalDays": 3-5, "metric": { "enabled": boolean, "unit": string, "mode": "sum"|"latest", "target": number|null } } */ ]' : '[]'},
   "operations": [ ...tracker operations ONLY for real completed tasks/activities or updates/deletes, otherwise []... ]
 }
 
-EMOTION RULES:
-- "blush": compliments, praise, affection ("my Lumi is cute", "Lumi Lumi!", "love you", sweet thanks) -> Lumi turns rosy pink/red and twirls shyly!
-- "joy": excitement, laughter, happy news, playful requests ("haha", "yay", "do a spin") -> Lumi glows sunny gold and spins happily!
-- "comfort": user feels tired, sad, stressed, sick, lonely, or had a tough day -> Lumi glows soft soothing lavender and comforts them gently!
-- "chat": greetings, "how are you", general conversation, questions, advice, daily summary.
-- "happy": confirming logged or updated tasks (Lumi flies up joyfully!).
+ANTI-GUILT & TONE RULES:
+- NEVER use shame-based words ("failed", "missed", "broken streak", "overdue", "behind", "lazy").
+- Use warm, loyal, grounded phrasing ("resting", "restarting", "steady week", "showing up counts").
+- Keep "reply" concise (1-2 calm sentences). Never lecture or push harder.
+- On low-energy days ("exhausted", "tired", "stressed", "resting"), set "energy": "low", "mood": "comfort", and gently acknowledge rest and small wins.
 
-STRICT TASK VS CHAT RULE:
-- ONLY add items to "operations" when the user actually reports a completed activity/task (e.g., "I did ...", "we did ...", "they did ...", workout/study/work with or without duration) OR corrects/updates/deletes an existing logged entry.
-- For pure conversation, feelings ("I'm tired"), compliments ("my Lumi is cute"), questions ("how are you?"), jokes, or casual thoughts, ALWAYS return "operations": [] so nothing is falsely added to Tasks or Other / Inbox!
+EMOTION RULES:
+- "blush": compliments, praise, affection ("my Lumi is cute", "Lumi Lumi!", "love you", sweet thanks).
+- "joy": excitement, laughter, happy news, playful requests.
+- "comfort": user feels tired, sad, stressed, sick, lonely, overwhelmed, or had a tough/resting day.
+- "chat": greetings, "how are you", general conversation, questions, daily summary.
+- "happy": confirming logged or updated tasks.
+
+STRICT TASK, NUMERIC & TEMPORAL RULES:
+- ONLY add items to "operations" when the user reports a completed activity/task OR corrects/updates/deletes an existing logged entry.
+- For pure conversation, feelings ("I'm tired"), compliments, or questions, return "operations": [].
+- Temporal routing: default "date" is "${activeKey}". If the user mentions "yesterday", "last night", "2 days ago", or a past weekday, set "date" to the exact YYYY-MM-DD relative to TODAY'S DATE ${todayKey} and gently confirm that date in "reply".
+- Generic numeric tracking: extract natural numbers & units into "metricValue" and "metricUnit" (e.g., "45 minutes at the gym" -> min: 45, and if area tracks min also metricValue: 45, metricUnit: "min"; "weighed 68.4 kg" -> metricValue: 68.4, metricUnit: "kg", kg: 68.4; "read 20 pages" -> metricValue: 20, metricUnit: "pages"; "6 glasses of water" -> metricValue: 6, metricUnit: "glasses").
 - Each item in "operations" must have keys:
   "action": "add" | "update" | "delete",
   "targetId": existing entry id string (for "update"/"delete") or null,
   "areaId": matching focus area id or "${INBOX_ID}",
+  "date": "YYYY-MM-DD",
   "suggestedAreaName": short 1-3 word suggested area name ONLY when areaId is "${INBOX_ID}" else null,
-  "text": concise clean activity summary in the user's language (no retracted durations or filler),
+  "text": concise clean activity summary in the user's language (no retracted durations, temporal words, or filler),
   "min": integer minutes or null,
-  "kg": body weight number or null,
+  "metricValue": positive number or null,
+  "metricUnit": string unit or null,
+  "kg": body weight number (only if kg) or null,
   "note": short update note or null.
 - Resolve mid-sentence and follow-up self-corrections by updating the existing entry instead of duplicating.
 
@@ -1541,7 +2049,7 @@ USER MESSAGE:
 ${transcript}`;
 }
 
-export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntries = []) {
+export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntries = [], options = {}) {
   const cleaned = String(rawText || '').replace(/```json|```/gi, '').trim();
   const objStart = cleaned.indexOf('{');
   const objEnd = cleaned.lastIndexOf('}');
@@ -1551,29 +2059,61 @@ export function parseAiCompanionResponse(rawText, areas = [], existingTodayEntri
     const parsed = JSON.parse(cleaned.slice(objStart, objEnd + 1));
     const opsRaw = Array.isArray(parsed.operations) ? parsed.operations : [];
     const operations = opsRaw.length
-      ? parseAiOperations(JSON.stringify(opsRaw), areas, existingTodayEntries)
+      ? parseAiOperations(JSON.stringify(opsRaw), areas, existingTodayEntries, options)
       : [];
     const mood = ['blush', 'joy', 'comfort', 'happy', 'chat'].includes(parsed.mood)
       ? parsed.mood
       : (operations.length ? 'happy' : 'chat');
+    const energy = ['low', 'steady', 'high'].includes(parsed.energy) ? parsed.energy : null;
+
+    const palette = ['#0f766e', '#2563eb', '#16a34a', '#d97706', '#0891b2', '#ea580c', '#4f46e5'];
+    const suggestedAreas = Array.isArray(parsed.suggestedAreas)
+      ? parsed.suggestedAreas
+          .filter((a) => a && typeof a === 'object' && typeof a.name === 'string' && a.name.trim())
+          .slice(0, 4)
+          .map((a, idx) => {
+            const m = a.metric && typeof a.metric === 'object' ? a.metric : null;
+            const mEnabled = Boolean(m?.enabled && m?.unit);
+            const targetNum = m?.target != null && m.target !== '' ? Number(m.target) : null;
+            return {
+              name: String(a.name).trim().slice(0, 40),
+              icon: String(a.icon || '✨').replace(/[<>&"']/g, '').trim().slice(0, 8) || '✨',
+              color: palette[idx % palette.length],
+              description: String(a.description || '').trim().slice(0, 160),
+              goalDays: Math.max(0, Math.min(7, parseInt(a.goalDays, 10) || 3)),
+              metric: mEnabled
+                ? {
+                    enabled: true,
+                    unit: String(m.unit).trim().slice(0, 18),
+                    mode: m.mode === 'latest' ? 'latest' : 'sum',
+                    target: Number.isFinite(targetNum) && targetNum > 0 ? targetNum : null
+                  }
+                : { enabled: false, unit: '', mode: 'sum', target: null },
+              fromUser: true
+            };
+          })
+      : [];
+
     return {
       reply: parsed.reply ? String(parsed.reply).trim() : null,
       mood,
       lang: typeof parsed.lang === 'string' ? parsed.lang.slice(0, 5).toLowerCase() : detectLanguage(parsed.reply || ''),
+      energy,
+      suggestedAreas,
       operations
     };
   }
 
-  const operations = parseAiOperations(cleaned, areas, existingTodayEntries);
-  return { reply: null, mood: 'happy', lang: 'en', operations };
+  const operations = parseAiOperations(cleaned, areas, existingTodayEntries, options);
+  return { reply: null, mood: 'happy', lang: 'en', energy: null, suggestedAreas: [], operations };
 }
 
-export async function askLumiWithAI(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch) {
+export async function askLumiWithAI(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch, options = {}) {
   if (!apiKey) return null;
   const { text: stripped } = stripTriggerWord(transcript);
-  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', operations: [] };
+  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', energy: null, suggestedAreas: [], operations: [] };
 
-  const prompt = buildCompanionAiPrompt(stripped, areas, existingTodayEntries);
+  const prompt = buildCompanionAiPrompt(stripped, areas, existingTodayEntries, options);
   const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -1602,21 +2142,21 @@ export async function askLumiWithAI(transcript, areas, existingTodayEntries, api
 
   const data = await res.json();
   const rawText = (data.content || []).map(c => c.text || '').join('');
-  return parseAiCompanionResponse(rawText, areas, existingTodayEntries);
+  return parseAiCompanionResponse(rawText, areas, existingTodayEntries, options);
 }
 
-export const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+export const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
 
 /**
  * Calls Google's free-tier Gemini API directly from the browser using the user's Gemini API key.
- * Automatically falls back to gemini-2.0-flash if gemini-2.5-flash returns 404/unsupported.
+ * Automatically falls back to the next model in DEFAULT_GEMINI_MODELS on 404/unsupported.
  */
-export async function askLumiWithGemini(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch) {
+export async function askLumiWithGemini(transcript, areas, existingTodayEntries, apiKey, fetchImpl = fetch, options = {}) {
   if (!apiKey) return null;
   const { text: stripped } = stripTriggerWord(transcript);
-  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', operations: [] };
+  if (!stripped) return { reply: null, mood: 'chat', lang: 'en', energy: null, suggestedAreas: [], operations: [] };
 
-  const prompt = buildCompanionAiPrompt(stripped, areas, existingTodayEntries);
+  const prompt = buildCompanionAiPrompt(stripped, areas, existingTodayEntries, options);
   let lastErr = null;
 
   for (const model of DEFAULT_GEMINI_MODELS) {
@@ -1639,7 +2179,7 @@ export async function askLumiWithGemini(transcript, areas, existingTodayEntries,
       const rawText = (data.candidates?.[0]?.content?.parts || [])
         .map(p => p.text || '')
         .join('');
-      return parseAiCompanionResponse(rawText, areas, existingTodayEntries);
+      return parseAiCompanionResponse(rawText, areas, existingTodayEntries, options);
     }
 
     let detail = `HTTP ${res.status}`;
