@@ -1472,6 +1472,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
   if (!isTask) {
     return {
       isCompanionOnly: true,
+      unsure: !/[?？]\s*$/.test(stripped),
       mood: 'chat',
       lang,
       reply: pickReply('casual_chat', lang, seed)
@@ -1604,7 +1605,7 @@ export async function askLumiWithAI(transcript, areas, existingTodayEntries, api
   return parseAiCompanionResponse(rawText, areas, existingTodayEntries);
 }
 
-export const DEFAULT_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+export const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
 
 /**
  * Calls Google's free-tier Gemini API directly from the browser using the user's Gemini API key.

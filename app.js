@@ -304,7 +304,7 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
   if (bubbleText != null) bubble.textContent = bubbleText;
 
   if (nextState === 'listening') {
-    hint.innerHTML = `<span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Pause anytime — tap text to edit, tap Lumi or say <strong>"sorted"</strong> when done</span>`;
+    hint.innerHTML = `<span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Just talk. I send it by myself after a short pause.</span>`;
     listenControls.hidden = false;
     liveStage.hidden = false;
     tidyBar.hidden = true;
@@ -425,8 +425,56 @@ let sessionInterim = '';
 let interimTriggerTimer = null;
 let restartTimer = null;
 let consecutiveRestartErrors = 0;
+let autoSendTimer = null;
+
+const PAUSE_MS = 2000; // quiet time before the countdown starts
+const COUNT_FROM = 3;
+
+function clearAutoSend() {
+  clearTimeout(autoSendTimer);
+  autoSendTimer = null;
+  const note = $('#autoSendNote');
+  if (note) note.textContent = '';
+}
+
+// Count down, then send what was heard. Any new speech restarts the wait.
+function scheduleAutoSend(delay = PAUSE_MS) {
+  clearAutoSend();
+  let left = COUNT_FROM;
+  const tick = () => {
+    if (!userWantsListening || !getCurrentSpokenText()) return;
+    if (left === 0) { finishListeningAndApply(); return; }
+    let note = $('#autoSendNote');
+    if (!note) {
+      note = document.createElement('p');
+      note.id = 'autoSendNote';
+      note.setAttribute('role', 'status');
+      note.style.cssText = 'width:100%;margin:0;text-align:center';
+      $('#listenControls').prepend(note);
+    }
+    note.textContent = `Sending in ${left}…`;
+    left--;
+    autoSendTimer = setTimeout(tick, 1000);
+  };
+  autoSendTimer = setTimeout(tick, delay);
+}
+
+// Stop the mic but give a moment to cancel or edit before sending.
+function stopThenSend() {
+  const heard = getCurrentSpokenText();
+  if (!heard) { cancelListening(); return; }
+  clearVoiceTimers();
+  isListening = false;
+  stopRecognitionInstance(false);
+  committedBase = heard;
+  sessionFinal = '';
+  sessionInterim = '';
+  updateLiveStageUI();
+  scheduleAutoSend(0);
+}
 
 function clearVoiceTimers() {
+  clearAutoSend();
   clearTimeout(interimTriggerTimer);
   clearTimeout(restartTimer);
   interimTriggerTimer = null;
@@ -585,6 +633,7 @@ function launchRecognitionSession() {
       sessionFinal = finals.join(' ');
       sessionInterim = interims.join(' ');
       updateLiveStageUI();
+      scheduleAutoSend();
 
       // Support the optional "sorted" voice trigger word for hands-free finish
       const combined = getCurrentSpokenText();
@@ -726,7 +775,64 @@ function playMoodSound(mood) {
   else playWakeSound();
 }
 
+// When Lumi can't tell chat from an activity, ask instead of dropping the words.
+function offerToSave(text) {
+  const box = document.createElement('div');
+  box.id = 'saveOffer';
+  box.className = 'save-offer';
+  const label = document.createElement('p');
+  label.textContent = `Should I save “${text}”?`;
+  const yes = document.createElement('button');
+  yes.type = 'button'; yes.className = 'btn pri sm'; yes.textContent = 'Save it';
+  const no = document.createElement('button');
+  no.type = 'button'; no.className = 'btn sm'; no.textContent = 'Just chatting';
+  yes.onclick = () => {
+    box.remove();
+    applyOperations(parseTranscriptLocal(text, state.areas, state.entries.filter((e) => e.date === today())));
+  };
+  no.onclick = () => box.remove();
+  box.append(label, yes, no);
+  $('#assistantBubble').after(box);
+}
+
+// A bigger reaction to sweet words: a copy of Lumi drifts around the screen.
+function flyLumi() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || $('.lumi-flyer')) return;
+  const orb = $('#orbBtn');
+  const r = orb.getBoundingClientRect();
+  const flyer = document.createElement('div');
+  flyer.className = 'assistant-card lumi-flyer';
+  flyer.dataset.state = 'blush';
+  flyer.setAttribute('aria-hidden', 'true');
+  const copy = orb.cloneNode(true);
+  copy.removeAttribute('id');
+  copy.tabIndex = -1;
+  flyer.append(copy);
+  Object.assign(flyer.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  document.body.append(flyer);
+  orb.style.visibility = 'hidden';
+  const at = (x, y, tilt, s) => ({
+    transform: `translate(${x * innerWidth - r.left - r.width / 2}px, ${y * innerHeight - r.top - r.height / 2}px) rotate(${tilt}deg) scale(${s})`
+  });
+  const home = { transform: 'translate(0, 0) rotate(0deg) scale(1)' };
+  const flight = flyer.animate(
+    [home, at(0.22, 0.6, -14, 1.1), at(0.76, 0.76, 12, 0.95), at(0.72, 0.28, -10, 1.15), at(0.28, 0.2, 10, 1), home],
+    { duration: 5200, easing: 'ease-in-out' }
+  );
+  const hearts = setInterval(() => {
+    const b = flyer.getBoundingClientRect();
+    const h = document.createElement('span');
+    h.className = 'fly-heart';
+    h.textContent = '💗';
+    Object.assign(h.style, { left: `${b.left + b.width * Math.random()}px`, top: `${b.top + b.height * 0.6}px` });
+    document.body.append(h);
+    h.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-70px) scale(1.5)' }], { duration: 1300 }).onfinish = () => h.remove();
+  }, 220);
+  flight.onfinish = () => { clearInterval(hearts); flyer.remove(); orb.style.visibility = ''; };
+}
+
 function showCompanionReply(reply, { mood = 'chat', lang = 'en', aiFallbackWarning = null } = {}) {
+  $('#saveOffer')?.remove();
   $('#say').value = '';
   $('#resumeMicBtn').hidden = true;
   if (SpeechRec) {
@@ -737,6 +843,7 @@ function showCompanionReply(reply, { mood = 'chat', lang = 'en', aiFallbackWarni
   playMoodSound(uiState);
 
   setAssistantUI(uiState, reply);
+  if (uiState === 'blush') flyLumi();
   speakReply(reply, lang);
   if (aiFallbackWarning) showBanner(aiFallbackWarning, { warn: true });
 }
@@ -767,7 +874,8 @@ async function handleSort() {
   // Instant playful companion reaction in local mode whenever there is no real task intent
   if (activeProvider === 'local' && localIntent && localIntent.isCompanionOnly) {
     hideBanner();
-    showCompanionReply(localIntent.reply, { mood: localIntent.mood, lang: detectedLang });
+    showCompanionReply(localIntent.unsure ? "I'm not sure if that's something to log." : localIntent.reply, { mood: localIntent.mood, lang: detectedLang });
+    if (localIntent.unsure) offerToSave(cleanedText);
     return;
   }
 
@@ -806,11 +914,12 @@ async function handleSort() {
 
   // Fallback to local companion intent if AI failed on a non-task message
   if (!aiResp && localIntent && localIntent.isCompanionOnly) {
-    showCompanionReply(localIntent.reply, {
+    showCompanionReply(localIntent.unsure ? "I'm not sure if that's something to log." : localIntent.reply, {
       mood: localIntent.mood,
       lang: detectedLang,
       aiFallbackWarning
     });
+    if (localIntent.unsure) offerToSave(cleanedText);
     return;
   }
 
@@ -907,6 +1016,8 @@ function applyOperations(ops, {
     if (areaId === INBOX_ID) inboxCount++;
   }
 
+  $('#saveOffer')?.remove();
+  if (companionMood === 'blush') flyLumi();
   saveState();
   $('#say').value = '';
   if (SpeechRec) {
@@ -1467,7 +1578,7 @@ function toggleTheme() {
 /* ---------------- Event Listeners ---------------- */
 
 $('#orbBtn').addEventListener('click', () => startListening());
-$('#doneSpeakingBtn').addEventListener('click', () => finishListeningAndApply());
+$('#doneSpeakingBtn').addEventListener('click', () => stopThenSend());
 $('#editLiveBtn').addEventListener('click', () => pauseListeningToEdit());
 $('#cancelListenBtn').addEventListener('click', () => cancelListening());
 $('#liveStage').addEventListener('click', () => {

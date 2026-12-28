@@ -1745,3 +1745,9 @@ body.det #detail {
     transition-duration: 0.01ms !important;
   }
 }
+
+.save-offer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px 0 0; }
+.save-offer p { width: 100%; margin: 0; text-align: center; overflow-wrap: anywhere; }
+.assistant-card.lumi-flyer { position: fixed; z-index: 1000; margin: 0; padding: 0; display: grid; place-items: center;
+  background: none !important; border: 0 !important; box-shadow: none !important; overflow: visible; pointer-events: none; }
+.fly-heart { position: fixed; z-index: 999; pointer-events: none; font-size: 18px; }

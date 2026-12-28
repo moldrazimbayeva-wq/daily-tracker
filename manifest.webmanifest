@@ -1,6 +1,6 @@
 {
-  "name": "Lumi",
-  "short_name": "Lumi",
+  "name": "Lumi Tracker",
+  "short_name": "Lumi Tracker",
   "description": "Lumi is your friendly, private voice companion for organizing your day.",
   "start_url": "./",
   "scope": "./",

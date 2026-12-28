@@ -1,4 +1,4 @@
-# Lumi
+# Lumi Tracker
 
 A private, shareable daily tracker powered by **Lumi**, a friendly floating voice companion with smart categorization, automatic self-correction, and gentle character sounds.
 
