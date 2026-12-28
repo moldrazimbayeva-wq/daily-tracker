@@ -25,34 +25,35 @@
       <header class="topbar">
         <div class="topbar-brand">
           <h1>Lumi Tracker</h1>
-          <div class="topbar-subrow">
-            <span class="rhythm-chip" id="rhythmChip" hidden></span>
-            <button class="ai-mode-pill" id="aiModePill" type="button" title="Configure AI mode in Settings" aria-label="Active AI mode, open Settings"></button>
-          </div>
+          <span class="rhythm-chip" id="rhythmChip" hidden></span>
         </div>
         <div class="topbar-actions">
+          <button class="icon-btn" id="insightsBtn" type="button" aria-label="Insights" aria-pressed="false" title="Insights &amp; history">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19h16"/>
+              <path d="M7 15v-4"/>
+              <path d="M12 15V7"/>
+              <path d="M17 15v-2"/>
+              <path d="M18.5 4.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
           <button class="icon-btn" id="soundBtn" type="button" aria-label="Toggle Lumi sounds" title="Toggle Lumi sounds">🔊</button>
           <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch colour theme" title="Switch theme">🌓</button>
           <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings and backup" title="Settings">⚙️</button>
         </div>
       </header>
 
-      <!-- Calm primary view tabs (Today / Insights) & date navigation -->
-      <div class="nav-strip">
-        <div class="view-tabs" role="tablist" aria-label="Views">
-          <button class="view-tab active" id="tabToday" type="button" role="tab" aria-selected="true" data-view="today">Today</button>
-          <button class="view-tab" id="tabInsights" type="button" role="tab" aria-selected="false" data-view="insights">Insights</button>
-        </div>
-
+      <!-- Single centered non-wrapping Date Bar -->
+      <div class="date-bar-row" id="dateBarRow">
         <div class="date-switcher" id="dateSwitcher" aria-label="Choose day">
           <button class="date-nav-btn" id="prevDayBtn" type="button" aria-label="Previous day" title="Previous day">‹</button>
-          <label class="date-pill-label" title="Pick any date">
+          <label class="date-pill-label" id="dateLabelBtn" title="Pick any date">
             <span id="dateLabel">Today</span>
             <input class="date-picker-input" id="datePickerInput" type="date" aria-label="Pick calendar date">
           </label>
           <button class="date-nav-btn" id="nextDayBtn" type="button" aria-label="Next day" title="Next day" disabled>›</button>
-          <button class="date-today-jump" id="jumpTodayBtn" type="button" hidden>Today</button>
         </div>
+        <button class="date-today-jump" id="jumpTodayBtn" type="button" hidden>Today</button>
       </div>
 
       <div id="todayView">
@@ -376,14 +377,6 @@
         </div>
         <div class="sub" style="margin-bottom: 10px;">Notes that haven't matched a focus area yet. Assign them or turn one into a focus area in a click.</div>
         <ul class="inbox-list" id="inboxList"></ul>
-      </section>
-
-      <!-- Logged Today / Selected Date -->
-      <section id="todayLogSection" hidden aria-labelledby="logHeading">
-        <div class="sec-head">
-          <h2 id="logHeading">Logged today</h2>
-        </div>
-        <ul class="log-list" id="logList"></ul>
       </section>
 
       <!-- Last 7 Days -->

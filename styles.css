@@ -150,21 +150,17 @@ select:focus-visible {
 .topbar {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 14px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 
 .topbar-brand {
   min-width: 0;
-}
-
-.topbar-subrow {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .topbar-meta {
@@ -184,60 +180,37 @@ select:focus-visible {
   background: var(--ac-soft);
   color: var(--ac);
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 3px 9px;
   font-weight: 600;
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-
-.ai-mode-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--bd);
-  background: var(--surface);
-  color: var(--mut);
   font-size: 12px;
-  font-weight: 600;
   white-space: nowrap;
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
-}
-
-.ai-mode-pill:hover {
-  border-color: var(--ac);
-  color: var(--ac);
-  background: var(--ac-soft);
-}
-
-.ai-mode-pill[data-mode="gemini"],
-.ai-mode-pill[data-mode="anthropic"],
-.ai-mode-pill[data-mode="trial"] {
-  border-color: rgba(15, 118, 110, 0.3);
-  color: var(--ac);
-  background: var(--ac-soft);
 }
 
 .icon-btn {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 999px;
   border: 1px solid var(--bd);
   background: var(--surface);
+  color: var(--tx);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 17px;
+  font-size: 16.5px;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .icon-btn:hover {
   background: var(--surface-alt);
   transform: translateY(-1px);
+}
+
+.icon-btn.active {
+  background: var(--ac-soft);
+  border-color: var(--ac);
+  color: var(--ac);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 18%, transparent);
 }
 
 /* Buttons (44px touch-friendly ergonomic minimum) */
@@ -1878,57 +1851,36 @@ body.det #detail {
   background: none !important; border: 0 !important; box-shadow: none !important; overflow: visible; pointer-events: none; }
 .fly-heart { position: fixed; z-index: 999; pointer-events: none; font-size: 18px; }
 
-/* ---------------- Navigation Strip & Date Switcher ---------------- */
-.nav-strip {
+/* ---------------- Centered Non-Wrapping Date Bar ---------------- */
+.date-bar-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-
-.view-tabs {
-  display: inline-flex;
-  background: var(--surface-alt);
-  border: 1px solid var(--bd);
-  border-radius: 999px;
-  padding: 3px;
-  gap: 2px;
-}
-
-.view-tab {
-  border: 0;
-  background: transparent;
-  color: var(--mut);
-  font-size: 13.5px;
-  font-weight: 600;
-  min-height: 38px;
-  padding: 6px 16px;
-  border-radius: 999px;
-  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.view-tab.active {
-  background: var(--surface);
-  color: var(--tx);
-  box-shadow: var(--shadow-sm);
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  height: 44px;
+  min-height: 44px;
+  margin-bottom: 12px;
 }
 
 .date-switcher {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: nowrap;
+  gap: 2px;
+  height: 44px;
   background: var(--surface);
   border: 1px solid var(--bd);
   border-radius: 999px;
-  padding: 3px 4px;
+  padding: 2px 4px;
   box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
 }
 
 .date-nav-btn {
   width: 38px;
   height: 38px;
+  flex-shrink: 0;
   border-radius: 999px;
   border: 0;
   background: transparent;
@@ -1955,7 +1907,8 @@ body.det #detail {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 38px;
+  min-width: 114px;
+  height: 38px;
   padding: 0 10px;
   font-size: 13.5px;
   font-weight: 600;
@@ -1963,6 +1916,7 @@ body.det #detail {
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease;
 }
 
@@ -1980,15 +1934,21 @@ body.det #detail {
 }
 
 .date-today-jump {
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--ac) 30%, var(--bd));
   background: var(--ac-soft);
   color: var(--ac);
   border-radius: 999px;
-  min-height: 34px;
-  padding: 4px 10px;
-  margin-right: 2px;
+  height: 36px;
+  padding: 0 12px;
   font-size: 12.5px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.date-today-jump:hover {
+  transform: translateY(-1px);
 }
 
 /* ---------------- Quiet Daily Energy Strip ---------------- */
@@ -2448,7 +2408,11 @@ body.det #detail {
     padding: 8px 11px;
   }
   h1 {
-    font-size: 26px;
+    font-size: 23px;
+  }
+  .topbar .icon-btn {
+    width: 40px;
+    height: 40px;
   }
   .assistant-orb-btn {
     width: 144px;
@@ -2466,9 +2430,12 @@ body.det #detail {
     min-height: 40px;
     padding: 6px 12px;
   }
-  .date-nav-btn,
+  .date-nav-btn {
+    width: 40px;
+    height: 40px;
+  }
   .date-pill-label {
-    min-height: 44px;
-    min-width: 44px;
+    min-width: 108px;
+    height: 40px;
   }
 }

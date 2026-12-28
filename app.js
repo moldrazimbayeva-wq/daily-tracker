@@ -269,7 +269,7 @@ function formatDateHeading(dKey) {
   if (dKey === t) return 'Today';
   if (dKey === shiftDateKey(t, -1)) return 'Yesterday';
   const d = parseDateKeyLocal(dKey);
-  return d.toLocaleDateString(userLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 function formatFriendlyDateRef(dKey) {
@@ -277,7 +277,7 @@ function formatFriendlyDateRef(dKey) {
   if (dKey === t) return 'today';
   if (dKey === shiftDateKey(t, -1)) return 'yesterday';
   const d = parseDateKeyLocal(dKey);
-  return d.toLocaleDateString(userLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 /* ---------------- Assistant UI State Machine ---------------- */
@@ -1409,11 +1409,14 @@ function renderViewVisibility() {
   const isInsights = activeView === 'insights';
   $('#todayView').hidden = isInsights;
   $('#insightsView').hidden = !isInsights;
-  $('#dateSwitcher').hidden = isInsights;
-  $('#tabToday').classList.toggle('active', !isInsights);
-  $('#tabToday').setAttribute('aria-selected', !isInsights ? 'true' : 'false');
-  $('#tabInsights').classList.toggle('active', isInsights);
-  $('#tabInsights').setAttribute('aria-selected', isInsights ? 'true' : 'false');
+  const dateRow = $('#dateBarRow');
+  if (dateRow) dateRow.hidden = isInsights;
+  const insightsBtn = $('#insightsBtn');
+  if (insightsBtn) {
+    insightsBtn.classList.toggle('active', isInsights);
+    insightsBtn.setAttribute('aria-pressed', isInsights ? 'true' : 'false');
+    insightsBtn.title = isInsights ? 'Back to Today' : 'Insights & history';
+  }
 }
 
 function renderHome() {
@@ -1440,7 +1443,6 @@ function renderHome() {
     }
   }
 
-  updateModeTag();
   renderSuggestedAreas();
 
   const hasAreas = state.areas.length > 0;
@@ -1496,19 +1498,6 @@ function renderHome() {
 
   // Other / Inbox
   renderInbox();
-
-  // Logged for Selected Date (only valid focus-area entries; inbox items live in Other / Inbox)
-  const validIds = new Set(state.areas.map((a) => a.id));
-  const dayAreaEntries = state.entries.filter((e) => e.date === activeDay && validIds.has(e.areaId));
-  const showLogSection = hasAreas || dayAreaEntries.length > 0;
-  $('#todayLogSection').hidden = !showLogSection;
-  $('#logHeading').textContent = isViewingToday ? 'Logged today' : `Logged ${formatFriendlyDateRef(activeDay)}`;
-
-  if (showLogSection) {
-    $('#logList').innerHTML = dayAreaEntries.length
-      ? dayAreaEntries.map((e) => renderEntryRow(e)).join('')
-      : `<li class="log-item"><span class="sub">${isViewingToday ? 'Quiet day so far — tap Lumi whenever you feel like sharing.' : 'Resting day — nothing logged here yet. You can add a note above anytime.'}</span></li>`;
-  }
 
   // 7-day overview (only shown once at least one focus area exists)
   $('#weekSection').hidden = !hasAreas;
@@ -1682,12 +1671,6 @@ function renderDetail() {
         <button class="btn pri sm" type="submit">Save changes</button>
       </div>
     </form>
-
-    <div class="form-row" style="margin-top: 12px;">
-      <button class="btn sm" id="moveAreaUp" type="button">↑ Move up</button>
-      <button class="btn sm" id="moveAreaDown" type="button">↓ Move down</button>
-      <button class="btn sm danger" id="removeAreaBtn" type="button">Remove area</button>
-    </div>
   `;
 }
 
@@ -2042,14 +2025,10 @@ function toggleTheme() {
 
 /* ---------------- Event Listeners ---------------- */
 
-// View tabs (Today / Insights)
-document.querySelectorAll('.view-tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    const nextView = tab.dataset.view === 'insights' ? 'insights' : 'today';
-    if (nextView === activeView) return;
-    activeView = nextView;
-    render();
-  });
+// Top-right Insights icon button toggles between Today and Insights
+$('#insightsBtn').addEventListener('click', () => {
+  activeView = activeView === 'insights' ? 'today' : 'insights';
+  render();
 });
 
 $('#insightsView').addEventListener('click', (e) => {
@@ -2070,6 +2049,13 @@ $('#nextDayBtn').addEventListener('click', () => {
   selectedDate = next > today() ? today() : next;
   editingEntryId = null;
   renderHome();
+});
+
+$('#dateLabelBtn').addEventListener('click', () => {
+  const picker = $('#datePickerInput');
+  if (picker && typeof picker.showPicker === 'function') {
+    try { picker.showPicker(); } catch (_) {}
+  }
 });
 
 $('#datePickerInput').addEventListener('change', (e) => {
@@ -2095,9 +2081,6 @@ $('#energyStrip').addEventListener('click', (e) => {
   const next = cur === val ? null : val;
   setEnergyForDate(selectedDate, next, { announce: Boolean(next) });
 });
-
-// Tappable AI Mode status pill opens Settings directly
-$('#aiModePill').addEventListener('click', openSettingsModal);
 
 // Talk-first cold-start suggested focus areas
 $('#suggestedChips').addEventListener('click', (e) => {
@@ -2476,9 +2459,6 @@ function handleLogSubmit(e) {
   render();
 }
 
-$('#logList').addEventListener('click', handleLogClick);
-$('#logList').addEventListener('submit', handleLogSubmit);
-
 // Area Detail View events
 $('#detail').addEventListener('click', (e) => {
   if (e.target.closest('#detailBack')) {
@@ -2489,17 +2469,7 @@ $('#detail').addEventListener('click', (e) => {
     if (openAreaId) openAreaModal({ areaId: openAreaId });
     return;
   }
-  const moveBtn = e.target.closest('#moveAreaUp, #moveAreaDown');
-  if (moveBtn) {
-    const idx = state.areas.findIndex((a) => a.id === openAreaId);
-    const swap = idx + (moveBtn.id === 'moveAreaUp' ? -1 : 1);
-    if (idx < 0 || swap < 0 || swap >= state.areas.length) return;
-    [state.areas[idx], state.areas[swap]] = [state.areas[swap], state.areas[idx]];
-    saveState();
-    render();
-    return;
-  }
-  if (e.target.closest('#removeAreaBtn, #detailDeleteTop')) {
+  if (e.target.closest('#detailDeleteTop')) {
     openDeleteAreaModal(openAreaId);
     return;
   }
