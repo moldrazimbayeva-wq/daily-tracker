@@ -1991,6 +1991,155 @@ body.det #detail {
   }
 }
 
+/* ---------------- Post-Log 360° Spin & "Can I keep you?" Reaction ---------------- */
+.keep-you-pill {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translate(-50%, 6px) scale(0.92);
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, #fda4af);
+  border: 1px solid color-mix(in srgb, #fb7185 32%, var(--bd));
+  color: var(--tx);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+:root[data-theme="dark"] .keep-you-pill {
+  background: color-mix(in srgb, var(--surface) 84%, #fb7185);
+  border-color: rgba(251, 113, 133, 0.38);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .keep-you-pill {
+    background: color-mix(in srgb, var(--surface) 84%, #fb7185);
+    border-color: rgba(251, 113, 133, 0.38);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  }
+}
+
+.assistant-card.lazlu-post-log .lumi-body-group {
+  animation: lazluKeepSpin 0.72s cubic-bezier(0.22, 1, 0.36, 1), ghostFloatBreathe 4.8s ease-in-out 0.72s infinite;
+}
+
+.assistant-card.lazlu-post-log .lumi-shadow {
+  animation: lazluSpinShadow 0.72s ease-out, ghostShadow 4.8s ease-in-out 0.72s infinite;
+}
+
+.assistant-card.lazlu-post-log .lumi-cheek {
+  fill: #fb7185;
+  opacity: 0.78;
+  transform: scale(1.12);
+}
+
+.assistant-card.lazlu-post-log:not([data-state="blush"]):not([data-state="joy"]) .orb-eyes-idle,
+.assistant-card.lazlu-post-log:not([data-state="blush"]):not([data-state="joy"]) .orb-eyes-comfort,
+.assistant-card.lazlu-post-log:not([data-state="blush"]):not([data-state="joy"]) .orb-eyes-process,
+.assistant-card.lazlu-post-log:not([data-state="blush"]):not([data-state="joy"]) .orb-eyes-listen {
+  opacity: 0;
+}
+
+.assistant-card.lazlu-post-log:not([data-state="blush"]):not([data-state="joy"]) .orb-eyes-done {
+  opacity: 1;
+}
+
+.assistant-card.lazlu-post-log .lumi-flash-burst {
+  opacity: 1;
+}
+
+.assistant-card.lazlu-post-log .flash-halo {
+  transform-origin: 50px 48px;
+  animation: lazluSpinHalo 0.72s ease-out forwards;
+}
+
+.assistant-card.lazlu-post-log .flash-star.s1 {
+  transform-origin: 17px 26.5px;
+  animation: lazluSpinSpark 0.72s ease-out forwards;
+}
+
+.assistant-card.lazlu-post-log .flash-star.s2 {
+  transform-origin: 83px 23.6px;
+  animation: lazluSpinSpark 0.72s ease-out 0.07s forwards;
+}
+
+.assistant-card.lazlu-post-log .flash-star.s3 {
+  transform-origin: 84px 71.9px;
+  animation: lazluSpinSpark 0.72s ease-out 0.14s forwards;
+}
+
+.assistant-card.lazlu-keep-caption .keep-you-pill {
+  animation: lazluKeepPill 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes lazluKeepSpin {
+  0%   { transform: translateY(0px) rotate(0deg) scale(1); }
+  28%  { transform: translateY(-9px) rotate(130deg) scale(1.06); }
+  58%  { transform: translateY(-11px) rotate(270deg) scale(1.05); }
+  84%  { transform: translateY(-2px) rotate(368deg) scale(1.02); }
+  100% { transform: translateY(0px) rotate(360deg) scale(1); }
+}
+
+@keyframes lazluSpinShadow {
+  0%   { transform: scale(1); opacity: 0.13; }
+  45%  { transform: scale(0.72); opacity: 0.06; }
+  100% { transform: scale(1); opacity: 0.13; }
+}
+
+@keyframes lazluSpinHalo {
+  0%   { transform: scale(0.75); opacity: 0; }
+  40%  { transform: scale(1.04); opacity: 0.24; }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+
+@keyframes lazluSpinSpark {
+  0%   { transform: scale(0.2) rotate(0deg); opacity: 0; }
+  38%  { transform: scale(1.15) rotate(24deg); opacity: 0.95; }
+  100% { transform: scale(0.55) rotate(48deg); opacity: 0; }
+}
+
+@keyframes lazluKeepPill {
+  0%   { opacity: 0; transform: translate(-50%, 6px) scale(0.92); }
+  14%  { opacity: 1; transform: translate(-50%, 0px) scale(1); }
+  78%  { opacity: 1; transform: translate(-50%, -1px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -5px) scale(0.96); }
+}
+
+@keyframes lazluReducedGlow {
+  0%, 100% { filter: drop-shadow(0 12px 24px var(--lumi-glow)); }
+  45% { filter: drop-shadow(0 0 22px rgba(251, 113, 133, 0.55)) drop-shadow(0 10px 26px var(--lumi-glow)); }
+}
+
+@keyframes lazluKeepPillReduced {
+  0%   { opacity: 0; transform: translate(-50%, 0px) scale(1); }
+  12%  { opacity: 1; transform: translate(-50%, 0px) scale(1); }
+  80%  { opacity: 1; transform: translate(-50%, 0px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, 0px) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-card.lazlu-post-log .lumi-body-group,
+  .assistant-card.lazlu-post-log .lumi-shadow,
+  .assistant-card.lazlu-post-log .flash-halo,
+  .assistant-card.lazlu-post-log .flash-star {
+    animation: none !important;
+  }
+  .assistant-card.lazlu-post-log .orb-svg {
+    animation: lazluReducedGlow 1.05s ease-in-out 1 !important;
+  }
+  .assistant-card.lazlu-keep-caption .keep-you-pill {
+    animation: lazluKeepPillReduced 2.1s ease-out 1 forwards !important;
+  }
+}
+
 .save-offer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px 0 0; }
 .save-offer p { width: 100%; margin: 0; text-align: center; overflow-wrap: anywhere; }
 .assistant-card.lumi-flyer { position: fixed; z-index: 1000; margin: 0; padding: 0; display: grid; place-items: center;

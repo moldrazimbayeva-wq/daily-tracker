@@ -353,9 +353,37 @@ function silenceLumi() {
   delete $('#assistantCard').dataset.talking;
 }
 
+let postLogCaptionTimer = null;
+
+function clearPostLogReaction() {
+  clearTimeout(postLogCaptionTimer);
+  postLogCaptionTimer = null;
+  const card = $('#assistantCard');
+  if (card) {
+    card.classList.remove('lazlu-post-log', 'lazlu-keep-caption');
+  }
+}
+
+function triggerPostLogReaction() {
+  const card = $('#assistantCard');
+  if (!card) return;
+  clearPostLogReaction();
+  // Force reflow so rapid consecutive logs replay the 360° spin & caption cleanly
+  void card.offsetWidth;
+  card.classList.add('lazlu-post-log', 'lazlu-keep-caption');
+  postLogCaptionTimer = setTimeout(() => {
+    card.classList.remove('lazlu-keep-caption');
+    if (card.dataset.state === 'idle') {
+      card.classList.remove('lazlu-post-log');
+    }
+    postLogCaptionTimer = null;
+  }, 2150);
+}
+
 function setAssistantUI(nextState, bubbleText, hintHtml = null) {
   assistantState = nextState;
   clearTimeout(doneResetTimer);
+  clearPostLogReaction();
 
   const card = $('#assistantCard');
   const orbBtn = $('#orbBtn');
@@ -1284,6 +1312,9 @@ function applyOperations(ops, {
   else playMoodSound(finalState);
 
   setAssistantUI(finalState, bubbleMessage);
+  if (addedCount > 0 || updatedCount > 0 || addedReminders.length > 0) {
+    triggerPostLogReaction();
+  }
   speakReply(bubbleMessage, replyLang);
 
   showBanner(
@@ -2348,6 +2379,7 @@ $('#remindAddForm').addEventListener('submit', (e) => {
   saveState();
   playSoftPop();
   renderReminders();
+  triggerPostLogReaction();
   showBanner(`Added "${text}" to Remind me for ${dayChoice}.`, { allowUndo: true });
 });
 
