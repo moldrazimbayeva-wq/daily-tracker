@@ -87,6 +87,59 @@ export function persistStateToStorage(storage, state, key = STORAGE_KEY) {
   }
 }
 
+export const BACKUP_REMINDER_DAYS = 14;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function parseIsoMs(iso) {
+  if (!iso) return null;
+  const ms = Date.parse(String(iso));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Returns true when there are new entries and no backup has been downloaded in the last 14 days,
+ * unless the user recently dismissed the reminder.
+ */
+export function shouldShowBackupReminder({
+  entries = [],
+  lastBackupAt = null,
+  lastEntryAt = null,
+  dismissedAt = null,
+  nowMs = Date.now(),
+  intervalDays = BACKUP_REMINDER_DAYS
+} = {}) {
+  if (!Array.isArray(entries) || entries.length === 0) return false;
+
+  const intervalMs = intervalDays * MS_PER_DAY;
+  const dismissedMs = parseIsoMs(dismissedAt);
+  if (dismissedMs != null && nowMs - dismissedMs < intervalMs) {
+    return false;
+  }
+
+  const lastBackupMs = parseIsoMs(lastBackupAt);
+  if (lastBackupMs == null) {
+    return true;
+  }
+
+  if (nowMs - lastBackupMs < intervalMs) {
+    return false;
+  }
+
+  const lastEntryMs = parseIsoMs(lastEntryAt);
+  if (lastEntryMs != null) {
+    return lastEntryMs > lastBackupMs;
+  }
+
+  // Fallback for entries created before lastEntryAt tracking existed
+  const backupDateKey = String(lastBackupAt).slice(0, 10);
+  return entries.some((e) => {
+    if (!e) return false;
+    const updMs = parseIsoMs(e.updatedAt);
+    if (updMs != null && updMs > lastBackupMs) return true;
+    return typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.date > backupDateKey;
+  });
+}
+
 /**
  * Safely migrates v1, v2, v3, or v4 state payloads into normalized v4 state
  * without losing any historical entries, weights, or ticks.

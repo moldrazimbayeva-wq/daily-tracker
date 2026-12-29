@@ -6,6 +6,8 @@ import {
   STARTER_PACKS,
   emptyState,
   persistStateToStorage,
+  BACKUP_REMINDER_DAYS,
+  shouldShowBackupReminder,
   normalizeState,
   getActiveRemindersForView,
   areaMetricOnDate,
@@ -190,5 +192,76 @@ test('persistStateToStorage reports quota/storage errors and clears cleanly once
   assert.ok(saved.has(STORAGE_KEY));
   assert.equal(JSON.parse(saved.get(STORAGE_KEY)).schemaVersion, SCHEMA_VERSION);
 });
+
+test('shouldShowBackupReminder triggers gently after 14 days with new entries and respects dismissal', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z');
+  const daysAgo = (d) => new Date(now - d * 24 * 60 * 60 * 1000).toISOString();
+  const sampleEntries = [{ id: 'e1', date: '2026-12-28', areaId: 'inbox', text: 'Walk' }];
+
+  // No entries -> never remind
+  assert.equal(shouldShowBackupReminder({ entries: [], nowMs: now }), false);
+
+  // New entries and never backed up -> remind
+  assert.equal(shouldShowBackupReminder({ entries: sampleEntries, lastBackupAt: null, nowMs: now }), true);
+
+  // Dismissed 3 days ago -> stay dismissed
+  assert.equal(
+    shouldShowBackupReminder({ entries: sampleEntries, lastBackupAt: null, dismissedAt: daysAgo(3), nowMs: now }),
+    false
+  );
+
+  // Dismissed 15 days ago -> gentle reminder can return
+  assert.equal(
+    shouldShowBackupReminder({ entries: sampleEntries, lastBackupAt: null, dismissedAt: daysAgo(15), nowMs: now }),
+    true
+  );
+
+  // Backed up 5 days ago -> no reminder even with newer entries
+  assert.equal(
+    shouldShowBackupReminder({
+      entries: sampleEntries,
+      lastBackupAt: daysAgo(5),
+      lastEntryAt: daysAgo(1),
+      nowMs: now
+    }),
+    false
+  );
+
+  // Backed up 20 days ago, but NO new entries since backup -> no reminder
+  assert.equal(
+    shouldShowBackupReminder({
+      entries: [{ id: 'e0', date: '2026-12-01', areaId: 'inbox', text: 'Old walk' }],
+      lastBackupAt: daysAgo(20),
+      lastEntryAt: daysAgo(22),
+      nowMs: now
+    }),
+    false
+  );
+
+  // Backed up 20 days ago AND new entry added 2 days ago -> remind
+  assert.equal(
+    shouldShowBackupReminder({
+      entries: sampleEntries,
+      lastBackupAt: daysAgo(20),
+      lastEntryAt: daysAgo(2),
+      nowMs: now
+    }),
+    true
+  );
+
+  // Legacy user (no lastEntryAt stored yet) with entry dated after lastBackupAt -> remind
+  assert.equal(
+    shouldShowBackupReminder({
+      entries: sampleEntries,
+      lastBackupAt: daysAgo(16),
+      lastEntryAt: null,
+      nowMs: now
+    }),
+    true
+  );
+
+  assert.equal(BACKUP_REMINDER_DAYS, 14);
+});
+
 
 

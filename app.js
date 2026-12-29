@@ -27,6 +27,8 @@ import {
   normalizeMetric,
   emptyState,
   persistStateToStorage,
+  BACKUP_REMINDER_DAYS,
+  shouldShowBackupReminder,
   normalizeState,
   getActiveRemindersForView,
   areaMetricOnDate,
@@ -70,6 +72,8 @@ const AI_PROVIDER_STORAGE = AI_KEYS.provider;
 const LANG_STORAGE = 'tracker-lang';
 const THEME_STORAGE = 'tracker-theme';
 const BACKUP_TS_STORAGE = 'tracker-lastbackup';
+const BACKUP_DISMISS_STORAGE = 'tracker-backup-dismissed';
+const LAST_ENTRY_TS_STORAGE = 'tracker-lastentry';
 
 const ICON_CATEGORIES = [
   {
@@ -248,6 +252,53 @@ function renderSaveWarning() {
   }
 }
 
+function markEntryActivity() {
+  try {
+    localStorage.setItem(LAST_ENTRY_TS_STORAGE, new Date().toISOString());
+  } catch (_) {}
+}
+
+function renderBackupReminder() {
+  const section = $('#backupReminder');
+  if (!section) return;
+  if (saveErrorMessage) {
+    section.hidden = true;
+    return;
+  }
+  let lastBackupAt = null;
+  let lastEntryAt = null;
+  let dismissedAt = null;
+  try {
+    lastBackupAt = localStorage.getItem(BACKUP_TS_STORAGE);
+    lastEntryAt = localStorage.getItem(LAST_ENTRY_TS_STORAGE);
+    dismissedAt = localStorage.getItem(BACKUP_DISMISS_STORAGE);
+  } catch (_) {}
+
+  const show = shouldShowBackupReminder({
+    entries: state.entries,
+    lastBackupAt,
+    lastEntryAt,
+    dismissedAt,
+    intervalDays: BACKUP_REMINDER_DAYS
+  });
+  section.hidden = !show;
+  if (show) {
+    const textEl = $('#backupReminderText');
+    if (textEl) {
+      textEl.textContent = lastBackupAt
+        ? "It's been over 14 days since your last backup, and you have new notes. Save a quick copy whenever you'd like."
+        : 'You have new notes saved only in this browser. Download a quick backup anytime to keep a safe copy.';
+    }
+  }
+}
+
+function dismissBackupReminder() {
+  try {
+    localStorage.setItem(BACKUP_DISMISS_STORAGE, new Date().toISOString());
+  } catch (_) {}
+  renderBackupReminder();
+}
+
 function downloadBackup({ fromSettings = false } = {}) {
   const payload = { ...state, schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString() };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -256,8 +307,12 @@ function downloadBackup({ fromSettings = false } = {}) {
   link.download = `lazlu-backup-${today()}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  try { localStorage.setItem(BACKUP_TS_STORAGE, new Date().toISOString()); } catch (_) {}
+  try {
+    localStorage.setItem(BACKUP_TS_STORAGE, new Date().toISOString());
+    localStorage.removeItem(BACKUP_DISMISS_STORAGE);
+  } catch (_) {}
   updateBackupInfo();
+  renderBackupReminder();
   if (fromSettings) {
     const msg = $('#settingsMsg');
     if (msg) msg.textContent = 'Backup downloaded.';
@@ -271,6 +326,7 @@ function saveState() {
   saveErrorMessage = result.ok ? null : result.reason;
   renderSaveWarning();
   updateBackupInfo();
+  renderBackupReminder();
   return result.ok;
 }
 
@@ -1283,6 +1339,7 @@ function applyOperations(ops, {
 
   $('#saveOffer')?.remove();
   if (companionMood === 'blush') flyLumi();
+  if (addedCount > 0 || updatedCount > 0) markEntryActivity();
   saveState();
   $('#say').value = '';
   if (SpeechRec) {
@@ -1692,6 +1749,7 @@ function renderHome() {
   renderDateSwitcher();
   renderEnergyStrip();
   renderViewVisibility();
+  renderBackupReminder();
   renderReminders();
 
   // Calm weekly rhythm indicator (no punishing daily streaks)
@@ -2847,6 +2905,7 @@ function handleLogSubmit(e) {
   }
 
   editingEntryId = null;
+  markEntryActivity();
   saveState();
   render();
 }
@@ -2931,6 +2990,7 @@ $('#detail').addEventListener('submit', (e) => {
       suggestedAreaName: null,
       updatedAt: null
     });
+    markEntryActivity();
     saveState();
     render();
     return;
@@ -3097,6 +3157,14 @@ $('#saveWarningBackupBtn').addEventListener('click', () => {
   downloadBackup({ fromSettings: false });
 });
 
+$('#backupReminderBtn').addEventListener('click', () => {
+  downloadBackup({ fromSettings: false });
+});
+
+$('#dismissBackupReminderBtn').addEventListener('click', () => {
+  dismissBackupReminder();
+});
+
 $('#importInput').addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -3137,6 +3205,8 @@ $('#resetDataBtn').addEventListener('click', () => {
   try {
     localStorage.removeItem(STORAGE_KEY);
     LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
+    localStorage.removeItem(BACKUP_DISMISS_STORAGE);
+    localStorage.removeItem(LAST_ENTRY_TS_STORAGE);
     saveErrorMessage = null;
     renderSaveWarning();
   } catch (_) {}

@@ -347,6 +347,20 @@
         </div>
       </section>
 
+      <!-- Gentle 14-day Backup Reminder -->
+      <section class="backup-reminder" id="backupReminder" hidden aria-label="Backup reminder">
+        <div class="backup-reminder-body">
+          <span class="backup-reminder-icon" aria-hidden="true">💾</span>
+          <span class="backup-reminder-text" id="backupReminderText">
+            You have new notes saved in this browser. Download a quick backup anytime to keep a safe copy.
+          </span>
+        </div>
+        <div class="backup-reminder-actions">
+          <button class="btn sm" id="backupReminderBtn" type="button">Download backup</button>
+          <button class="icon-btn sm-icon" id="dismissBackupReminderBtn" type="button" aria-label="Dismiss backup reminder" title="Dismiss">✕</button>
+        </div>
+      </section>
+
       <!-- Talk-First Cold-Start Suggested Focus Areas (appears right after a first-time user speaks/types) -->
       <section class="suggested-card" id="suggestedAreasCard" hidden aria-labelledby="suggestedHeading">
         <div class="suggested-head">

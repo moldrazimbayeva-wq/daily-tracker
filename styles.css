@@ -1092,6 +1092,48 @@ select:focus-visible {
   flex-shrink: 0;
 }
 
+/* Gentle 14-Day Backup Reminder */
+.backup-reminder {
+  margin-top: 12px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--bd);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.backup-reminder-body {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.backup-reminder-icon {
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.backup-reminder-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
+.backup-reminder-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 /* Section Headers */
 .sec-head {
   display: flex;
