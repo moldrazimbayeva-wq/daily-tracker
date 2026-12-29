@@ -21,6 +21,16 @@
 </head>
 <body>
   <main>
+    <div class="save-warning-banner" id="saveWarningBanner" hidden role="alert" aria-live="assertive">
+      <div class="save-warning-body">
+        <strong class="save-warning-title">Could not save to this browser</strong>
+        <p class="save-warning-text" id="saveWarningText">Your latest changes are still on screen, but browser storage could not save them. Download a backup so nothing is lost.</p>
+      </div>
+      <div class="save-warning-actions">
+        <button class="btn pri sm" id="saveWarningBackupBtn" type="button">Download backup</button>
+      </div>
+    </div>
+
     <div id="home">
       <header class="topbar">
         <div class="topbar-brand">

@@ -62,6 +62,32 @@ export function emptyState() {
 }
 
 /**
+ * Persists state to a Web Storage backend without silently swallowing errors.
+ * Returns { ok: true, error: null, reason: null } on success, or { ok: false, error, reason } on failure.
+ */
+export function persistStateToStorage(storage, state, key = STORAGE_KEY) {
+  try {
+    if (!storage || typeof storage.setItem !== 'function') {
+      throw new Error('Browser storage is unavailable');
+    }
+    const payload = { ...state, schemaVersion: SCHEMA_VERSION };
+    storage.setItem(key, JSON.stringify(payload));
+    state.schemaVersion = SCHEMA_VERSION;
+    return { ok: true, error: null, reason: null };
+  } catch (err) {
+    const isQuota =
+      err?.name === 'QuotaExceededError' ||
+      err?.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      err?.code === 22 ||
+      err?.code === 1014;
+    const reason = isQuota
+      ? 'Browser storage appears to be full. Your latest changes are still on screen for now — download a backup so nothing is lost.'
+      : 'Browser storage could not save your changes (for example, private browsing or restricted storage). Your changes are still on screen — download a backup so nothing is lost.';
+    return { ok: false, error: err || new Error('Failed to save'), reason };
+  }
+}
+
+/**
  * Safely migrates v1, v2, v3, or v4 state payloads into normalized v4 state
  * without losing any historical entries, weights, or ticks.
  */

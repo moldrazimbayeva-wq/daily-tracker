@@ -26,6 +26,7 @@ import {
   makeId,
   normalizeMetric,
   emptyState,
+  persistStateToStorage,
   normalizeState,
   getActiveRemindersForView,
   areaMetricOnDate,
@@ -225,12 +226,52 @@ function nextListenGreeting() {
   return "I'm listening...";
 }
 
-function saveState() {
+let saveErrorMessage = null;
+
+function getBrowserStorage() {
   try {
-    state.schemaVersion = SCHEMA_VERSION;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch (_) {}
+    return window.localStorage;
+  } catch (_) {
+    return null;
+  }
+}
+
+function renderSaveWarning() {
+  const banner = $('#saveWarningBanner');
+  if (!banner) return;
+  if (saveErrorMessage) {
+    const textEl = $('#saveWarningText');
+    if (textEl) textEl.textContent = saveErrorMessage;
+    banner.hidden = false;
+  } else {
+    banner.hidden = true;
+  }
+}
+
+function downloadBackup({ fromSettings = false } = {}) {
+  const payload = { ...state, schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString() };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `lazlu-backup-${today()}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  try { localStorage.setItem(BACKUP_TS_STORAGE, new Date().toISOString()); } catch (_) {}
   updateBackupInfo();
+  if (fromSettings) {
+    const msg = $('#settingsMsg');
+    if (msg) msg.textContent = 'Backup downloaded.';
+  } else {
+    showBanner('Backup file downloaded.');
+  }
+}
+
+function saveState() {
+  const result = persistStateToStorage(getBrowserStorage(), state, STORAGE_KEY);
+  saveErrorMessage = result.ok ? null : result.reason;
+  renderSaveWarning();
+  updateBackupInfo();
+  return result.ok;
 }
 
 function cloneEntries(entries) {
@@ -3049,16 +3090,11 @@ $('#voiceLangSelect').addEventListener('change', (e) => {
 });
 
 $('#exportBtn').addEventListener('click', () => {
-  const payload = { ...state, schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString() };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = `lazlu-backup-${today()}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  try { localStorage.setItem(BACKUP_TS_STORAGE, new Date().toISOString()); } catch (_) {}
-  updateBackupInfo();
-  $('#settingsMsg').textContent = 'Backup downloaded.';
+  downloadBackup({ fromSettings: true });
+});
+
+$('#saveWarningBackupBtn').addEventListener('click', () => {
+  downloadBackup({ fromSettings: false });
 });
 
 $('#importInput').addEventListener('change', async (e) => {
@@ -3101,6 +3137,8 @@ $('#resetDataBtn').addEventListener('click', () => {
   try {
     localStorage.removeItem(STORAGE_KEY);
     LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
+    saveErrorMessage = null;
+    renderSaveWarning();
   } catch (_) {}
   const hadSettingsModal = history.state?.lumiView === 'modal' && history.state?.modal === 'settings';
   const wasDetailOpen = Boolean(openAreaId);

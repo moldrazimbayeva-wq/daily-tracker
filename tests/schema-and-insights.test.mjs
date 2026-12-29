@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SCHEMA_VERSION,
+  STORAGE_KEY,
   STARTER_PACKS,
+  emptyState,
+  persistStateToStorage,
   normalizeState,
   getActiveRemindersForView,
   areaMetricOnDate,
@@ -156,4 +159,36 @@ test('v5 reminders persist through backup/restore and roll yesterday items quiet
   assert.equal(view.todayItems[1].rolloverLabel, null);
   assert.equal(view.tomorrowItems[0].rolloverLabel, 'Tomorrow');
 });
+
+test('persistStateToStorage reports quota/storage errors and clears cleanly once saving succeeds again', () => {
+  const sample = emptyState();
+  sample.entries.push({ id: 'ent_1', date: '2026-12-28', areaId: 'inbox', text: 'Walk' });
+
+  const quotaStorage = {
+    setItem() {
+      const err = new Error('Storage quota exceeded');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+  };
+  const quotaRes = persistStateToStorage(quotaStorage, sample, STORAGE_KEY);
+  assert.equal(quotaRes.ok, false);
+  assert.match(quotaRes.reason, /full/i);
+  assert.match(quotaRes.reason, /backup/i);
+
+  const missingRes = persistStateToStorage(null, sample, STORAGE_KEY);
+  assert.equal(missingRes.ok, false);
+  assert.match(missingRes.reason, /backup/i);
+
+  const saved = new Map();
+  const workingStorage = {
+    setItem(k, v) { saved.set(k, v); }
+  };
+  const okRes = persistStateToStorage(workingStorage, sample, STORAGE_KEY);
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.reason, null);
+  assert.ok(saved.has(STORAGE_KEY));
+  assert.equal(JSON.parse(saved.get(STORAGE_KEY)).schemaVersion, SCHEMA_VERSION);
+});
+
 
