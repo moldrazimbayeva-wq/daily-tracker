@@ -1,9 +1,13 @@
-const CACHE_NAME = 'lazlu-v18';
+const CACHE_NAME = 'lazlu-v19';
 const PRECACHE_ASSETS = [
   './',
   'index.html',
   'styles.css',
   'app.js',
+  'storage.js',
+  'voice.js',
+  'rendering.js',
+  'settings.js',
   'parser.js',
   'ai-client.js',
   'state-schema.js',

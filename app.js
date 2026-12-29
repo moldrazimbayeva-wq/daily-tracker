@@ -1,3 +1,8 @@
+/**
+ * Main coordinator for Lazlu Tracker.
+ * Connects storage, voice recognition, DOM rendering, settings, insights, and modals.
+ */
+
 import {
   INBOX_ID,
   parseTranscriptLocal,
@@ -12,35 +17,21 @@ import {
   suggestAreasFromTranscript,
   inferEnergyLevel,
   normalizeUnit,
-  shiftDateKey,
-  parseDateKeyLocal
+  shiftDateKey
 } from './parser.js';
 import {
-  SCHEMA_VERSION,
-  STORAGE_KEY,
-  LEGACY_KEYS,
   PALETTE,
   STARTER_PACKS,
   safeColor,
   safeIcon,
   makeId,
   normalizeMetric,
-  emptyState,
-  persistStateToStorage,
-  BACKUP_REMINDER_DAYS,
-  shouldShowBackupReminder,
-  normalizeState,
   getActiveRemindersForView,
-  areaMetricOnDate,
-  entryMetricValueForArea,
-  formatMetricShort,
   formatNumberCompact
 } from './state-schema.js';
 import {
-  STORAGE_KEYS as AI_KEYS,
   getProxyEndpoint,
   getTrialRemaining,
-  resolveActiveProvider,
   getProviderDisplayInfo,
   askLumiUnified,
   generateWeeklyRecapWithAI
@@ -51,8 +42,6 @@ import {
   renderInsightsView
 } from './insights.js';
 import {
-  isSoundEnabled,
-  setSoundEnabled,
   playWakeSound,
   playSoftPop,
   playTidySound,
@@ -65,132 +54,36 @@ import {
   stopLumiSpeech
 } from './sounds.js';
 import { initLumiMascot } from './mascot.js';
-
-const API_KEY_STORAGE = AI_KEYS.anthropicKey;
-const GEMINI_KEY_STORAGE = AI_KEYS.geminiKey;
-const AI_PROVIDER_STORAGE = AI_KEYS.provider;
-const LANG_STORAGE = 'tracker-lang';
-const THEME_STORAGE = 'tracker-theme';
-const BACKUP_TS_STORAGE = 'tracker-lastbackup';
-const BACKUP_DISMISS_STORAGE = 'tracker-backup-dismissed';
-const LAST_ENTRY_TS_STORAGE = 'tracker-lastentry';
-
-const ICON_CATEGORIES = [
-  {
-    label: 'Movement & Health',
-    icons: ['🏃', '🏋️', '🧘', '🚶', '🚴', '🏊', '💧', '🥗', '⚖️', '💊', '😴', '🩺']
-  },
-  {
-    label: 'Study & Languages',
-    icons: ['📚', '📖', '🗣️', '🇮🇹', '🧠', '✍️', '💻', '🎯', '📝', '🎓', '🌍', '🎧']
-  },
-  {
-    label: 'Work & Productivity',
-    icons: ['💼', '📅', '⚡', '📧', '🚀', '💡', '🎨', '🎵', '📷', '🎸', '📊', '🛠️']
-  },
-  {
-    label: 'Home, Finance & Self-Care',
-    icons: ['🧹', '🛒', '🍳', '☕', '🌿', '🧴', '🛁', '💰', '✈️', '🏠', '❤️', '⭐', '✨']
-  }
-];
-
-const EMOJI_CHOICES = ICON_CATEGORIES.flatMap((c) => c.icons);
-
-const normalizeEmoji = (e) => String(e || '').trim().replace(/\uFE0F/g, '');
-
-function renderIconPickerMarkup(selectedIcon, dataAttr = 'data-pick-emoji') {
-  const selNorm = normalizeEmoji(selectedIcon);
-  return ICON_CATEGORIES.map((cat) => `
-    <div class="emoji-cat-group">
-      <div class="emoji-cat-label">${esc(cat.label)}</div>
-      <div class="emoji-grid">
-        ${cat.icons.map((icon) => {
-          const isSel = selNorm && normalizeEmoji(icon) === selNorm;
-          return `<button type="button" class="emoji-pick${isSel ? ' sel' : ''}" ${dataAttr}="${icon}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="Choose icon ${icon}">${icon}</button>`;
-        }).join('')}
-      </div>
-    </div>
-  `).join('');
-}
-
-const EMOJI_HINTS = [
-  [/gym|lift|strength|muscle|weight\s*train/i, '🏋️'],
-  [/yoga|meditat|mindful|breathe|stretch/i, '🧘'],
-  [/walk|steps|stroll/i, '🚶'],
-  [/bike|cycl|spin/i, '🚴'],
-  [/swim|pool/i, '🏊'],
-  [/fit|work\s*out|run|sport|exercise|move/i, '🏃'],
-  [/weight|weigh|scale|kg/i, '⚖️'],
-  [/water|hydrat|glass|drink/i, '💧'],
-  [/salad|veggie|diet|protein|nourish|nutrition/i, '🥗'],
-  [/vitamin|med|pill|supplement/i, '💊'],
-  [/sleep|nap|bed|rest/i, '😴'],
-  [/italian|italia/i, '🇮🇹'],
-  [/lang|english|spanish|german|french|dutch|russian|speak/i, '🗣️'],
-  [/code|coding|dev|program|tech/i, '💻'],
-  [/work|job|office|career|business|client/i, '💼'],
-  [/study|learn|school|uni|course|exam|homework|class/i, '📚'],
-  [/personal|life|family|friend|social|self|calm/i, '🌿'],
-  [/music|guitar|piano|sing|drum|violin/i, '🎵'],
-  [/read|book|novel|page/i, '📖'],
-  [/writ|journal|blog|content|brand/i, '✍️'],
-  [/art|draw|paint|sketch|design/i, '🎨'],
-  [/cook|food|meal|kitchen/i, '🍳'],
-  [/coffee|tea|cafe/i, '☕'],
-  [/clean|chore|tidy|laundry/i, '🧹'],
-  [/grocer|shop|market/i, '🛒'],
-  [/home|house|garden/i, '🏠'],
-  [/skin|care|serum|beauty/i, '🧴'],
-  [/bath|spa|relax/i, '🛁'],
-  [/money|budget|finance|save|invest/i, '💰'],
-  [/travel|trip|flight/i, '✈️']
-];
+import {
+  today,
+  userLocale,
+  formatMin,
+  formatFriendlyDateRef,
+  loadState,
+  saveStateToBrowser,
+  cloneEntries,
+  cloneAreas,
+  cloneDailyMeta,
+  cloneReminders,
+  createUndoSnapshot,
+  getApiKey,
+  getGeminiKey,
+  getActiveAiProvider,
+  getVoiceLang,
+  markEntryActivity
+} from './storage.js';
+import { SpeechRec, createVoiceController } from './voice.js';
+import {
+  EMOJI_CHOICES,
+  guessEmoji,
+  syncEmojiSelectionInContainer,
+  createRenderer
+} from './rendering.js';
+import { createSettingsController } from './settings.js';
 
 const $ = (sel) => document.querySelector(sel);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-}[c]));
 
-const dateKey = (d) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const today = () => dateKey(new Date());
-const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-const mondayOf = (d) => {
-  const x = new Date(d);
-  x.setHours(12, 0, 0, 0);
-  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
-  return x;
-};
-const userLocale = () => {
-  try {
-    return localStorage.getItem(LANG_STORAGE) || navigator.language || 'en-GB';
-  } catch (_) {
-    return 'en-GB';
-  }
-};
-const formatMin = (m) => {
-  const n = Number(m);
-  if (!n || n <= 0) return '';
-  return n >= 60 ? `${Math.floor(n / 60)}h${n % 60 ? ' ' + (n % 60) + 'm' : ''}` : `${n}m`;
-};
-
-function guessEmoji(name) {
-  const s = String(name || '');
-  for (const [re, emoji] of EMOJI_HINTS) {
-    if (re.test(s)) return emoji;
-  }
-  return '✨';
-}
-
-/* ---------------- State & Persistence ---------------- */
-
-function loadState() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) return normalizeState(JSON.parse(saved), today());
-  } catch (_) {}
-  return emptyState();
-}
+/* ---------------- App State ---------------- */
 
 let state = loadState();
 let selectedDate = today();
@@ -203,7 +96,13 @@ let recentlyUpdatedIds = new Set();
 let recentlyLandedAreaIds = new Set();
 let assistantState = 'idle';
 let doneResetTimer = null;
+let postLogCaptionTimer = null;
+let remindersExpanded = false;
+let saveErrorMessage = null;
 let greetingIndex = Math.floor(Math.random() * 4);
+let weeklyRecapText = null;
+let weeklyRecapSource = null;
+let weeklyRecapLoading = false;
 
 const IDLE_GREETINGS_EMPTY = [
   'Lazlu is here. Tap me and tell me one thing you did today — no setup needed.',
@@ -230,166 +129,81 @@ function nextListenGreeting() {
   return "I'm listening...";
 }
 
-let saveErrorMessage = null;
-
-function getBrowserStorage() {
-  try {
-    return window.localStorage;
-  } catch (_) {
-    return null;
-  }
-}
-
-function renderSaveWarning() {
-  const banner = $('#saveWarningBanner');
-  if (!banner) return;
-  if (saveErrorMessage) {
-    const textEl = $('#saveWarningText');
-    if (textEl) textEl.textContent = saveErrorMessage;
-    banner.hidden = false;
-  } else {
-    banner.hidden = true;
-  }
-}
-
-function markEntryActivity() {
-  try {
-    localStorage.setItem(LAST_ENTRY_TS_STORAGE, new Date().toISOString());
-  } catch (_) {}
-}
-
-function renderBackupReminder() {
-  const section = $('#backupReminder');
-  if (!section) return;
-  if (saveErrorMessage) {
-    section.hidden = true;
-    return;
-  }
-  let lastBackupAt = null;
-  let lastEntryAt = null;
-  let dismissedAt = null;
-  try {
-    lastBackupAt = localStorage.getItem(BACKUP_TS_STORAGE);
-    lastEntryAt = localStorage.getItem(LAST_ENTRY_TS_STORAGE);
-    dismissedAt = localStorage.getItem(BACKUP_DISMISS_STORAGE);
-  } catch (_) {}
-
-  const show = shouldShowBackupReminder({
-    entries: state.entries,
-    lastBackupAt,
-    lastEntryAt,
-    dismissedAt,
-    intervalDays: BACKUP_REMINDER_DAYS
-  });
-  section.hidden = !show;
-  if (show) {
-    const textEl = $('#backupReminderText');
-    if (textEl) {
-      textEl.textContent = lastBackupAt
-        ? "It's been over 14 days since your last backup, and you have new notes. Save a quick copy whenever you'd like."
-        : 'You have new notes saved only in this browser. Download a quick backup anytime to keep a safe copy.';
-    }
-  }
-}
-
-function dismissBackupReminder() {
-  try {
-    localStorage.setItem(BACKUP_DISMISS_STORAGE, new Date().toISOString());
-  } catch (_) {}
-  renderBackupReminder();
-}
-
-function downloadBackup({ fromSettings = false } = {}) {
-  const payload = { ...state, schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString() };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = `lazlu-backup-${today()}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  try {
-    localStorage.setItem(BACKUP_TS_STORAGE, new Date().toISOString());
-    localStorage.removeItem(BACKUP_DISMISS_STORAGE);
-  } catch (_) {}
-  updateBackupInfo();
-  renderBackupReminder();
-  if (fromSettings) {
-    const msg = $('#settingsMsg');
-    if (msg) msg.textContent = 'Backup downloaded.';
-  } else {
-    showBanner('Backup file downloaded.');
-  }
-}
-
-function saveState() {
-  const result = persistStateToStorage(getBrowserStorage(), state, STORAGE_KEY);
-  saveErrorMessage = result.ok ? null : result.reason;
-  renderSaveWarning();
-  updateBackupInfo();
-  renderBackupReminder();
-  return result.ok;
-}
-
-function cloneEntries(entries) {
-  return entries.map((e) => ({ ...e }));
-}
-
-function cloneAreas(areas) {
-  return areas.map((a) => ({ ...a, metric: a.metric ? { ...a.metric } : undefined }));
-}
-
-function cloneDailyMeta(meta) {
-  const out = {};
-  for (const [k, v] of Object.entries(meta || {})) {
-    out[k] = { ...v };
-  }
-  return out;
-}
-
-function cloneReminders(reminders) {
-  return (reminders || []).map((r) => ({ ...r }));
+function defaultIdleBubble() {
+  return nextIdleGreeting();
 }
 
 function takeUndoSnapshot() {
-  return {
-    entries: cloneEntries(state.entries),
-    areas: cloneAreas(state.areas),
-    ticks: { ...state.ticks },
-    dailyMeta: cloneDailyMeta(state.dailyMeta),
-    reminders: cloneReminders(state.reminders),
-    remindersExpanded
-  };
+  return createUndoSnapshot(state, remindersExpanded);
 }
 
-function getApiKey() {
-  try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch (_) { return ''; }
-}
+/* ---------------- Module Controllers ---------------- */
 
-function getGeminiKey() {
-  try { return localStorage.getItem(GEMINI_KEY_STORAGE) || ''; } catch (_) { return ''; }
-}
+const renderer = createRenderer({
+  $,
+  getState: () => state,
+  getSelectedDate: () => selectedDate,
+  setSelectedDate: (d) => { selectedDate = d; },
+  getActiveView: () => activeView,
+  getOpenAreaId: () => openAreaId,
+  getEditingEntryId: () => editingEntryId,
+  getPendingSuggestedAreas: () => pendingSuggestedAreas,
+  getRecentlyUpdatedIds: () => recentlyUpdatedIds,
+  getRecentlyLandedAreaIds: () => recentlyLandedAreaIds,
+  getRemindersExpanded: () => remindersExpanded,
+  setRemindersExpanded: (v) => { remindersExpanded = v; },
+  getSaveErrorMessage: () => saveErrorMessage,
+  closeDetail: (opts) => closeDetail(opts)
+});
 
-function getAiProvider() {
-  try {
-    const val = localStorage.getItem(AI_PROVIDER_STORAGE) || 'auto';
-    return ['auto', 'trial', 'gemini', 'anthropic', 'local'].includes(val) ? val : 'auto';
-  } catch (_) {
-    return 'auto';
+const settings = createSettingsController({
+  $,
+  getState: () => state,
+  setState: (next) => { state = next; },
+  getOpenAreaId: () => openAreaId,
+  saveState: () => saveState(),
+  render: () => render(),
+  renderHome: () => renderer.renderHome(),
+  renderSaveWarning: () => renderer.renderSaveWarning(),
+  renderBackupReminder: () => renderer.renderBackupReminder(),
+  clearSaveError: () => { saveErrorMessage = null; },
+  showBanner: (text, opts) => showBanner(text, opts),
+  hideBanner: () => hideBanner(),
+  setAssistantUI: (st, text, hint) => setAssistantUI(st, text, hint),
+  defaultIdleBubble,
+  silenceCompanion: () => silenceLumi(),
+  pushUiHistory: (st) => pushUiHistory(st),
+  closeDetail: (opts) => closeDetail(opts),
+  onAfterRestore: () => {
+    pendingSuggestedAreas = [];
+  },
+  onAfterReset: () => {
+    selectedDate = today();
+    activeView = 'today';
+    undoSnapshot = null;
+    pendingSuggestedAreas = [];
+    recentlyUpdatedIds = new Set();
   }
-}
+});
 
-function getActiveAiProvider() {
-  return resolveActiveProvider({
-    pref: getAiProvider(),
-    geminiKey: getGeminiKey(),
-    anthropicKey: getApiKey(),
-    proxyEndpoint: getProxyEndpoint(),
-    trialRemaining: getTrialRemaining()
-  });
-}
+const voice = createVoiceController({
+  $,
+  getVoiceLang,
+  getAssistantState: () => assistantState,
+  setAssistantUI: (st, text, hint) => setAssistantUI(st, text, hint),
+  nextListenGreeting,
+  hideBanner: () => hideBanner(),
+  silenceCompanion: () => silenceLumi(),
+  onTranscriptReady: () => handleSort()
+});
 
-function getVoiceLang() {
-  try { return localStorage.getItem(LANG_STORAGE) || navigator.language || 'en-US'; } catch (_) { return 'en-US'; }
+function saveState() {
+  const result = saveStateToBrowser(state);
+  saveErrorMessage = result.ok ? null : result.reason;
+  renderer.renderSaveWarning();
+  settings.updateBackupInfo();
+  renderer.renderBackupReminder();
+  return result.ok;
 }
 
 function getEnergyForDate(d) {
@@ -404,7 +218,7 @@ function setEnergyForDate(d, energy, { announce = false } = {}) {
     state.dailyMeta[d] = { ...(state.dailyMeta[d] || {}), energy };
   }
   saveState();
-  renderEnergyStrip();
+  renderer.renderEnergyStrip();
 
   if (announce && energy === 'low') {
     playComfortSound();
@@ -416,22 +230,6 @@ function setEnergyForDate(d, energy, { announce = false } = {}) {
     playWakeSound();
     setAssistantUI('joy', 'Lovely bright energy today! Enjoy it without rushing.');
   }
-}
-
-function formatDateHeading(dKey) {
-  const t = today();
-  if (dKey === t) return 'Today';
-  if (dKey === shiftDateKey(t, -1)) return 'Yesterday';
-  const d = parseDateKeyLocal(dKey);
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-}
-
-function formatFriendlyDateRef(dKey) {
-  const t = today();
-  if (dKey === t) return 'today';
-  if (dKey === shiftDateKey(t, -1)) return 'yesterday';
-  const d = parseDateKeyLocal(dKey);
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 /* ---------------- Assistant UI State Machine ---------------- */
@@ -449,8 +247,6 @@ function silenceLumi() {
   stopLumiSpeech();
   delete $('#assistantCard').dataset.talking;
 }
-
-let postLogCaptionTimer = null;
 
 function clearPostLogReaction() {
   clearTimeout(postLogCaptionTimer);
@@ -581,10 +377,6 @@ function setAssistantUI(nextState, bubbleText, hintHtml = null) {
   }
 }
 
-function defaultIdleBubble() {
-  return nextIdleGreeting();
-}
-
 function showBanner(text, { allowUndo = false, warn = false } = {}) {
   const banner = $('#statusBanner');
   $('#statusBannerText').textContent = text;
@@ -595,369 +387,6 @@ function showBanner(text, { allowUndo = false, warn = false } = {}) {
 
 function hideBanner() {
   $('#statusBanner').hidden = true;
-}
-
-function updateModeTag() {
-  const active = getActiveAiProvider();
-  const trialRemaining = getTrialRemaining();
-  const info = getProviderDisplayInfo(active, { trialRemaining });
-  const pill = $('#aiModePill');
-  if (pill) {
-    pill.textContent = info.badge;
-    pill.dataset.mode = active;
-    pill.title = `${info.detail} — tap to configure`;
-  }
-}
-
-/* ---------------- Voice Recognition (Continuous + Pause-Safe + Tap-to-Edit) ---------------- */
-
-const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-let recognition = null;
-let isListening = false;
-let userWantsListening = false;
-let committedBase = '';
-let sessionFinal = '';
-let sessionInterim = '';
-let interimTriggerTimer = null;
-let restartTimer = null;
-let consecutiveRestartErrors = 0;
-let autoSendTimer = null;
-
-const PAUSE_MS = 2000; // quiet time before the countdown starts
-const COUNT_FROM = 3;
-
-function clearAutoSend() {
-  clearTimeout(autoSendTimer);
-  autoSendTimer = null;
-  const note = $('#autoSendNote');
-  if (note) note.remove();
-}
-
-// Count down during hands-free silence, then send what was heard. Any new speech restarts the wait.
-function scheduleAutoSend(delay = PAUSE_MS) {
-  clearAutoSend();
-  let left = COUNT_FROM;
-  const tick = () => {
-    if (!userWantsListening || !getCurrentSpokenText()) return;
-    if (left === 0) { finishListeningAndApply(); return; }
-    let note = $('#autoSendNote');
-    if (!note) {
-      note = document.createElement('p');
-      note.id = 'autoSendNote';
-      note.setAttribute('role', 'status');
-      note.style.cssText = 'width:100%;margin:0;text-align:center';
-      $('#listenControls').prepend(note);
-    }
-    note.textContent = `Sending in ${left}…`;
-    left--;
-    autoSendTimer = setTimeout(tick, 1000);
-  };
-  autoSendTimer = setTimeout(tick, delay);
-}
-
-// Stop the mic and immediately finalize & send the transcript straight to Lazlu (no countdown).
-function stopThenSend() {
-  const heard = getCurrentSpokenText();
-  if (!heard) {
-    cancelListening({ quiet: true });
-    playSoftPop();
-    setAssistantUI('idle', 'Whenever you are ready — tap Lazlu to talk!');
-    return;
-  }
-  finishListeningAndApply(heard);
-}
-
-function clearVoiceTimers() {
-  clearAutoSend();
-  clearTimeout(interimTriggerTimer);
-  clearTimeout(restartTimer);
-  interimTriggerTimer = null;
-  restartTimer = null;
-}
-
-function getCommittedSpokenText() {
-  return [committedBase.trim(), sessionFinal.trim()].filter(Boolean).join(' ').trim();
-}
-
-function getCurrentSpokenText() {
-  return [committedBase.trim(), sessionFinal.trim(), sessionInterim.trim()].filter(Boolean).join(' ').trim();
-}
-
-function updateLiveStageUI() {
-  const committed = getCommittedSpokenText();
-  const interim = sessionInterim.trim();
-  $('#liveCommitted').textContent = committed ? `${committed}${interim ? ' ' : ''}` : '';
-  $('#liveText').textContent = interim;
-}
-
-function resetVoiceBuffers() {
-  committedBase = '';
-  sessionFinal = '';
-  sessionInterim = '';
-  updateLiveStageUI();
-}
-
-function stopRecognitionInstance(abort = false) {
-  const rec = recognition;
-  recognition = null;
-  if (!rec) return;
-  rec.onstart = null;
-  rec.onresult = null;
-  rec.onerror = null;
-  rec.onend = null;
-  try {
-    if (abort && rec.abort) rec.abort();
-    else rec.stop();
-  } catch (_) {}
-}
-
-function cancelListening({ quiet = false } = {}) {
-  clearVoiceTimers();
-  silenceLumi();
-  userWantsListening = false;
-  isListening = false;
-  consecutiveRestartErrors = 0;
-  stopRecognitionInstance(true);
-  resetVoiceBuffers();
-  $('#resumeMicBtn').hidden = true;
-
-  if (!quiet) {
-    playSoftPop();
-    setAssistantUI('idle', 'Canceled! Tap Lazlu anytime you want to share.');
-  }
-}
-
-function pauseListeningToEdit() {
-  const captured = getCurrentSpokenText();
-  clearVoiceTimers();
-  userWantsListening = false;
-  isListening = false;
-  stopRecognitionInstance(false);
-  resetVoiceBuffers();
-
-  playSoftPop();
-  $('#say').value = captured;
-  $('#typeDrawer').hidden = false;
-  $('#typeToggleBtn').textContent = '⌨️ Hide typing';
-  $('#resumeMicBtn').hidden = !SpeechRec;
-  setAssistantUI(
-    'idle',
-    captured
-      ? 'Fix any word below, then tap Send — or keep speaking!'
-      : 'Type what you want to say, or tap Keep speaking!'
-  );
-  const input = $('#say');
-  input.focus();
-  try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) {}
-}
-
-function finishListeningAndApply(overrideText = null) {
-  clearVoiceTimers();
-  userWantsListening = false;
-  const fullText = (overrideText != null ? overrideText : getCurrentSpokenText()).trim();
-  isListening = false;
-  consecutiveRestartErrors = 0;
-  stopRecognitionInstance(false);
-  resetVoiceBuffers();
-  $('#resumeMicBtn').hidden = true;
-
-  if (!fullText) {
-    playSoftPop();
-    setAssistantUI('idle', 'Whenever you are ready — tap Lazlu to talk!');
-    return;
-  }
-
-  $('#say').value = fullText;
-  handleSort();
-}
-
-function launchRecognitionSession() {
-  if (!userWantsListening || !SpeechRec) return;
-
-  stopRecognitionInstance(false);
-  sessionFinal = '';
-  sessionInterim = '';
-
-  try {
-    const rec = new SpeechRec();
-    recognition = rec;
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-    rec.lang = getVoiceLang();
-
-    rec.onstart = () => {
-      if (recognition !== rec) return;
-      isListening = true;
-      consecutiveRestartErrors = 0;
-      if (assistantState !== 'listening') {
-        setAssistantUI('listening', nextListenGreeting());
-      }
-      updateLiveStageUI();
-    };
-
-    rec.onresult = (event) => {
-      if (recognition !== rec) return;
-      consecutiveRestartErrors = 0;
-      clearTimeout(interimTriggerTimer);
-      interimTriggerTimer = null;
-
-      // Rebuild the full current session transcript from index 0 so pauses never drop words
-      const finals = [];
-      const interims = [];
-      let prevFinalNorm = '';
-
-      for (let i = 0; i < event.results.length; i++) {
-        const res = event.results[i];
-        const chunk = (res[0]?.transcript || '').trim();
-        if (!chunk) continue;
-
-        if (res.isFinal) {
-          const norm = chunk.toLowerCase();
-          // Guard against Android Chrome repeating identical consecutive final results
-          if (norm !== prevFinalNorm) {
-            finals.push(chunk);
-            prevFinalNorm = norm;
-          }
-        } else {
-          interims.push(chunk);
-        }
-      }
-
-      sessionFinal = finals.join(' ');
-      sessionInterim = interims.join(' ');
-      updateLiveStageUI();
-      scheduleAutoSend();
-
-      // Support the optional "sorted" voice trigger word for hands-free finish
-      const combined = getCurrentSpokenText();
-      const check = stripTriggerWord(combined);
-
-      if (check.triggered) {
-        if (!sessionInterim) {
-          finishListeningAndApply(check.text);
-          return;
-        }
-        interimTriggerTimer = setTimeout(() => {
-          const latestCheck = stripTriggerWord(getCurrentSpokenText());
-          if (latestCheck.triggered && userWantsListening) {
-            finishListeningAndApply(latestCheck.text);
-          }
-        }, 450);
-      }
-    };
-
-    rec.onerror = (event) => {
-      if (recognition !== rec) return;
-      const code = event?.error || 'unknown';
-      if (code === 'aborted' && !userWantsListening) return;
-
-      // Natural silence pause in mobile/desktop browsers -> keep listening seamlessly
-      if (code === 'no-speech' && userWantsListening) {
-        return;
-      }
-
-      // Preserve anything the user already spoke so nothing is ever lost!
-      const preserved = getCurrentSpokenText();
-      clearVoiceTimers();
-      userWantsListening = false;
-      isListening = false;
-      stopRecognitionInstance(false);
-      resetVoiceBuffers();
-
-      if (preserved) {
-        $('#say').value = preserved;
-        $('#typeDrawer').hidden = false;
-        $('#typeToggleBtn').textContent = '⌨️ Hide typing';
-        $('#resumeMicBtn').hidden = !SpeechRec;
-      }
-
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        $('#typeDrawer').hidden = false;
-        setAssistantUI('error', 'Mic access is blocked. Allow mic permission or type to Lazlu below!');
-      } else if (code === 'network') {
-        setAssistantUI('error', preserved
-          ? 'Voice had a brief hiccup — your words are saved below! Tap Send or Keep speaking.'
-          : 'Voice had a network hiccup — tap Lazlu to try again or type below.');
-      } else {
-        $('#typeDrawer').hidden = false;
-        setAssistantUI('error', preserved
-          ? 'Mic paused — your words are safely saved below!'
-          : 'Could not start the mic — you can type to Lazlu below instead!');
-      }
-    };
-
-    rec.onend = () => {
-      if (recognition !== rec) return;
-      isListening = false;
-
-      // Commit everything captured in this session before deciding whether to continue
-      const capturedSoFar = getCurrentSpokenText();
-      committedBase = capturedSoFar;
-      sessionFinal = '';
-      sessionInterim = '';
-      updateLiveStageUI();
-
-      // If user hasn't tapped Done/Cancel/Edit, cleanly restart so thinking pauses never cut them off!
-      if (userWantsListening) {
-        consecutiveRestartErrors++;
-        if (consecutiveRestartErrors <= 4) {
-          restartTimer = setTimeout(() => {
-            if (userWantsListening) launchRecognitionSession();
-          }, 120);
-          return;
-        }
-        // Too many consecutive restarts without new speech -> preserve transcript for editing
-        userWantsListening = false;
-        if (capturedSoFar) {
-          pauseListeningToEdit();
-        } else {
-          setAssistantUI('idle', "Still here whenever you're ready — tap Lazlu to talk!");
-        }
-      }
-    };
-
-    rec.start();
-  } catch (_) {
-    isListening = false;
-    userWantsListening = false;
-    $('#typeDrawer').hidden = false;
-    setAssistantUI('error', 'Microphone could not start — you can type to Lazlu below instead!');
-  }
-}
-
-function startListening(initialBase = '') {
-  if (assistantState === 'processing') return;
-  silenceLumi();
-
-  // Tap-out: tapping Lazlu while listening finishes & sends what was said!
-  if (userWantsListening || isListening) {
-    finishListeningAndApply();
-    return;
-  }
-
-  if (!SpeechRec) {
-    playSoftPop();
-    $('#typeDrawer').hidden = false;
-    setAssistantUI('error', "Voice isn't supported in this browser — type to Lazlu below instead!");
-    $('#say').focus();
-    return;
-  }
-
-  playWakeSound();
-  hideBanner();
-  clearVoiceTimers();
-  userWantsListening = true;
-  consecutiveRestartErrors = 0;
-  committedBase = typeof initialBase === 'string' ? initialBase.trim() : '';
-  sessionFinal = '';
-  sessionInterim = '';
-  $('#typeDrawer').hidden = true;
-  $('#typeToggleBtn').textContent = '⌨️ Type instead';
-  $('#resumeMicBtn').hidden = true;
-  setAssistantUI('listening', nextListenGreeting());
-  updateLiveStageUI();
-  launchRecognitionSession();
 }
 
 /* ---------------- Sorting, Auto-Correction & Applying ---------------- */
@@ -1052,8 +481,8 @@ function showCompanionReply(reply, { mood = 'chat', lang = 'en', energy = null, 
 async function handleSort() {
   if (assistantState === 'processing') return;
 
-  if (userWantsListening || isListening) {
-    finishListeningAndApply();
+  if (voice.isActive()) {
+    voice.finishListeningAndApply();
     return;
   }
 
@@ -1118,11 +547,11 @@ async function handleSort() {
     aiFallbackWarning = err?.quotaExceeded
       ? 'Free Trial AI limit reached — add a free Gemini key in Settings or keep using Smart local mode.'
       : `${label} unavailable (${err.message || 'check Settings'}) — Lazlu handled it locally instead.`;
-    updateModeTag();
+    settings.updateModeTag();
   }
 
   await minBeat;
-  updateModeTag();
+  settings.updateModeTag();
 
   const resolvedEnergy = aiResp?.energy || localEnergy || null;
   const aiReminders = Array.isArray(aiResp?.reminders) ? aiResp.reminders : [];
@@ -1440,581 +869,7 @@ function handleUndo() {
   setAssistantUI('idle', 'Undone — everything is right back where it was.');
 }
 
-/* ---------------- Stats Helpers (Calm Weekly Rhythm — No Guilt Streaks) ---------------- */
-
-const hasEntriesOn = (d, areaId) => state.entries.some((e) => e.date === d && e.areaId === areaId);
-const isDoneOn = (d, areaId) => Boolean(state.ticks[`${d}|${areaId}`] || hasEntriesOn(d, areaId));
-
-function areaStats(areaId, fromDate, toDate) {
-  const entries = state.entries.filter((e) => e.areaId === areaId && e.date >= fromDate && e.date <= toDate);
-  const days = new Set(entries.map((e) => e.date));
-  for (const [key, val] of Object.entries(state.ticks)) {
-    if (!val) continue;
-    const [d, a] = key.split('|');
-    if (a === areaId && d >= fromDate && d <= toDate) days.add(d);
-  }
-  return {
-    min: entries.reduce((sum, e) => sum + (Number(e.min) || 0), 0),
-    count: entries.length,
-    days: days.size
-  };
-}
-
-function weekText(areaId, refDateKey = selectedDate) {
-  const refDate = parseDateKeyLocal(refDateKey);
-  const monKey = dateKey(mondayOf(refDate));
-  const endKey = dateKey(addDays(mondayOf(refDate), 6));
-  const s = areaStats(areaId, monKey, endKey);
-  if (s.min) return `${formatMin(s.min)} this week`;
-  return `${s.days} ${s.days === 1 ? 'day' : 'days'} this week`;
-}
-
-function last7Short(areaId) {
-  const s = areaStats(areaId, dateKey(addDays(new Date(), -6)), today());
-  return s.min ? formatMin(s.min) : `${s.days}d`;
-}
-
-function computeWeeklyActiveDays() {
-  if (!state.areas.length) return 0;
-  const mon = mondayOf(new Date());
-  let count = 0;
-  for (let i = 0; i < 7; i++) {
-    const dk = dateKey(addDays(mon, i));
-    if (dk > today()) break;
-    if (state.areas.some((a) => isDoneOn(dk, a.id))) count++;
-  }
-  return count;
-}
-
-/* ---------------- Rendering ---------------- */
-
-function areaOptionsHtml(selectedId) {
-  const opts = state.areas.map(
-    (a) => `<option value="${esc(a.id)}"${a.id === selectedId ? ' selected' : ''}>${a.icon} ${esc(a.name)}</option>`
-  );
-  opts.push(`<option value="${INBOX_ID}"${selectedId === INBOX_ID ? ' selected' : ''}>📥 Other / Inbox</option>`);
-  return opts.join('');
-}
-
-function renderEntryMetricBadge(entry, area) {
-  const mv = entry.metricValue ?? entry.kg ?? null;
-  const mu = entry.metricUnit ?? (entry.kg != null ? 'kg' : (area?.metric?.enabled ? area.metric.unit : null));
-  const parts = [];
-  if (entry.min) parts.push(`· ${esc(formatMin(entry.min))}`);
-  if (mv != null && (!entry.min || normalizeUnit(mu) !== 'min')) {
-    parts.push(`· ${esc(formatMetricShort(mv, mu))}`);
-  }
-  return parts.map((p) => `<span>${p}</span>`).join('');
-}
-
-function renderSparklineSvg(area) {
-  if (!area?.metric?.enabled) return '';
-  const ref = parseDateKeyLocal(selectedDate);
-  const pts = [];
-  for (let i = 13; i >= 0; i--) {
-    const dk = dateKey(addDays(ref, -i));
-    const v = areaMetricOnDate(area, state.entries, dk);
-    if (v != null) pts.push(v);
-  }
-  if (pts.length < 2) return '';
-  const minV = Math.min(...pts);
-  const maxV = Math.max(...pts);
-  const span = maxV - minV || 1;
-  const w = 56;
-  const h = 18;
-  const coords = pts.map((v, idx) => {
-    const x = pts.length === 1 ? w / 2 : (idx / (pts.length - 1)) * (w - 4) + 2;
-    const y = h - 2 - ((v - minV) / span) * (h - 5);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-  const lastCoord = coords[coords.length - 1].split(',');
-  return `<svg class="area-sparkline" viewBox="0 0 ${w} ${h}" aria-hidden="true">
-    <polyline fill="none" stroke="${safeColor(area.color)}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" points="${coords.join(' ')}"/>
-    <circle cx="${lastCoord[0]}" cy="${lastCoord[1]}" r="2.2" fill="${safeColor(area.color)}"/>
-  </svg>`;
-}
-
-function renderEntryRow(entry, { showDate = false } = {}) {
-  const area = state.areas.find((a) => a.id === entry.areaId);
-  const icon = area ? area.icon : '📥';
-  const areaName = area ? area.name : 'Other / Inbox';
-  const isUpdated = recentlyUpdatedIds.has(entry.id);
-
-  if (editingEntryId === entry.id) {
-    const metricUnit = area?.metric?.enabled ? area.metric.unit : (entry.metricUnit || (entry.kg != null ? 'kg' : ''));
-    const showMetricInput = Boolean(metricUnit && normalizeUnit(metricUnit) !== 'min');
-    const curMetricVal = entry.metricValue ?? entry.kg ?? '';
-    return `<li class="log-item" data-entry-id="${esc(entry.id)}">
-      <form class="inline-edit" data-edit-form="${esc(entry.id)}">
-        <select name="areaId" aria-label="Focus area">${areaOptionsHtml(entry.areaId)}</select>
-        <input name="text" value="${esc(entry.text)}" required aria-label="Activity description" style="flex: 1 1 180px;">
-        <input name="min" type="number" min="0" inputmode="numeric" value="${entry.min ?? ''}" placeholder="Min" aria-label="Minutes" style="width: 82px;">
-        ${showMetricInput ? `<input name="metricValue" type="number" step="any" min="0" inputmode="decimal" value="${curMetricVal}" placeholder="${esc(metricUnit)}" aria-label="${esc(metricUnit)}" style="width: 90px;"><input type="hidden" name="metricUnit" value="${esc(metricUnit)}">` : ''}
-        <button class="btn pri sm" type="submit">Save</button>
-        <button class="btn sm" type="button" data-cancel-edit>Cancel</button>
-      </form>
-    </li>`;
-  }
-
-  return `<li class="log-item${isUpdated ? ' flash-updated' : ''}" data-entry-id="${esc(entry.id)}">
-    <span class="log-icon" aria-hidden="true">${icon}</span>
-    <div class="log-body">
-      <div class="log-text">${esc(entry.text)}</div>
-      <div class="log-meta">
-        <span>${showDate ? esc(formatFriendlyDateRef(entry.date)) : esc(areaName)}</span>
-        ${renderEntryMetricBadge(entry, area)}
-        ${isUpdated ? '<span class="badge-updated">Updated</span>' : ''}
-      </div>
-    </div>
-    <div class="log-actions">
-      <button class="mini-act" type="button" data-edit-entry="${esc(entry.id)}" aria-label="Edit entry" title="Edit">✎</button>
-      <button class="mini-act" type="button" data-del-entry="${esc(entry.id)}" aria-label="Delete entry" title="Delete">×</button>
-    </div>
-  </li>`;
-}
-
-function renderInbox() {
-  const validAreaIds = new Set(state.areas.map((a) => a.id));
-  const inboxEntries = state.entries.filter((e) => e.areaId === INBOX_ID || !validAreaIds.has(e.areaId));
-
-  const section = $('#inboxSection');
-  if (!inboxEntries.length) {
-    section.hidden = true;
-    return;
-  }
-
-  section.hidden = false;
-  $('#inboxCount').textContent = `${inboxEntries.length} ${inboxEntries.length === 1 ? 'item' : 'items'}`;
-
-  $('#inboxList').innerHTML = inboxEntries.map((entry) => {
-    const suggested = entry.suggestedAreaName || suggestAreaName(entry.text);
-    const moveOptions = state.areas.length
-      ? `<select class="inbox-move-select" data-move-entry="${esc(entry.id)}" aria-label="Move to existing focus area">
-          <option value="">Move to area…</option>
-          ${state.areas.map((a) => `<option value="${esc(a.id)}">${a.icon} ${esc(a.name)}</option>`).join('')}
-        </select>`
-      : '';
-
-    return `<li class="inbox-item">
-      <div class="inbox-item-top">
-        <div class="log-body">
-          <div class="log-text">${esc(entry.text)}</div>
-          <div class="log-meta">
-            <span>${esc(formatDateHeading(entry.date))}</span>
-            ${renderEntryMetricBadge(entry, null)}
-          </div>
-        </div>
-        <button class="mini-act" type="button" data-del-entry="${esc(entry.id)}" aria-label="Delete inbox item" title="Delete">×</button>
-      </div>
-      <div class="inbox-item-actions">
-        <button class="btn pri sm" type="button" data-promote-entry="${esc(entry.id)}" data-suggested-name="${esc(suggested)}">
-          + Turn into "${esc(suggested)}" area
-        </button>
-        ${moveOptions}
-      </div>
-    </li>`;
-  }).join('');
-}
-
-function renderDateSwitcher() {
-  const t = today();
-  if (selectedDate > t) selectedDate = t;
-  const label = $('#dateLabel');
-  if (label) label.textContent = formatDateHeading(selectedDate);
-  const picker = $('#datePickerInput');
-  if (picker) {
-    picker.max = t;
-    picker.value = selectedDate;
-  }
-  const nextBtn = $('#nextDayBtn');
-  if (nextBtn) nextBtn.disabled = selectedDate >= t;
-  const jumpBtn = $('#jumpTodayBtn');
-  if (jumpBtn) jumpBtn.hidden = selectedDate === t;
-}
-
-function renderEnergyStrip() {
-  const cur = getEnergyForDate(selectedDate);
-  document.querySelectorAll('#energyStrip .energy-pill').forEach((btn) => {
-    btn.setAttribute('aria-pressed', btn.dataset.energy === cur ? 'true' : 'false');
-  });
-}
-
-function renderSuggestedAreas() {
-  const card = $('#suggestedAreasCard');
-  if (!card) return;
-  if (!pendingSuggestedAreas.length || state.areas.length > 0) {
-    card.hidden = true;
-    return;
-  }
-  card.hidden = false;
-  $('#suggestedChips').innerHTML = pendingSuggestedAreas.map((s, idx) => {
-    const meta = s.metric?.enabled && s.metric.unit
-      ? ` · ${s.metric.unit}`
-      : (s.goalDays ? ` · ${s.goalDays}d/wk` : '');
-    return `<button type="button" class="suggested-chip${s.selected ? ' selected' : ''}" data-toggle-suggested="${idx}" aria-pressed="${s.selected ? 'true' : 'false'}">
-      <span>${s.selected ? '✓' : '+'}</span>
-      <span>${s.icon} ${esc(s.name)}</span>
-      ${meta ? `<span class="suggested-chip-meta">${esc(meta)}</span>` : ''}
-    </button>`;
-  }).join('');
-}
-
-function renderStarterPacks() {
-  const grid = $('#starterPacksGrid');
-  if (!grid) return;
-  grid.innerHTML = STARTER_PACKS.map((pack) => `
-    <button type="button" class="starter-pack-card" data-starter-pack="${esc(pack.id)}">
-      <span class="starter-pack-icon" aria-hidden="true">${pack.icon}</span>
-      <span class="starter-pack-title">${esc(pack.title)}</span>
-      <span class="starter-pack-desc">${esc(pack.tagline)}</span>
-    </button>
-  `).join('');
-}
-
-function renderViewVisibility() {
-  const isInsights = activeView === 'insights';
-  $('#todayView').hidden = isInsights;
-  $('#insightsView').hidden = !isInsights;
-  const dateRow = $('#dateBarRow');
-  if (dateRow) dateRow.hidden = isInsights;
-  const insightsBtn = $('#insightsBtn');
-  if (insightsBtn) {
-    insightsBtn.classList.toggle('active', isInsights);
-    insightsBtn.setAttribute('aria-pressed', isInsights ? 'true' : 'false');
-    insightsBtn.title = isInsights ? 'Back to Today' : 'Insights & history';
-  }
-}
-
-let remindersExpanded = false;
-
-function renderReminders() {
-  const section = $('#remindSection');
-  if (!section) return;
-  const t = today();
-  const { todayItems, tomorrowItems, allActive } = getActiveRemindersForView(state.reminders, t);
-  const hasAny = allActive.length > 0;
-
-  section.classList.toggle('is-empty', !hasAny);
-
-  const summary = $('#remindSummary');
-  const count = $('#remindCount');
-  const chevron = $('#remindChevron');
-  const toggleBtn = $('#remindToggleBtn');
-  const body = $('#remindBody');
-  const list = $('#remindList');
-
-  if (!hasAny) {
-    remindersExpanded = false;
-    summary.textContent = 'Remind me';
-    count.hidden = true;
-    chevron.hidden = true;
-    toggleBtn.setAttribute('aria-expanded', 'false');
-    body.hidden = true;
-    list.innerHTML = '';
-    return;
-  }
-
-  const topItem = todayItems[0] || tomorrowItems[0];
-  summary.textContent = todayItems.length ? topItem.text : `Tomorrow · ${topItem.text}`;
-  count.textContent = String(allActive.length);
-  count.hidden = false;
-  chevron.hidden = false;
-  toggleBtn.setAttribute('aria-expanded', remindersExpanded ? 'true' : 'false');
-  body.hidden = !remindersExpanded;
-
-  list.innerHTML = allActive.map((r) => {
-    const tagHtml = r.rolloverLabel
-      ? `<span class="remind-item-tag">${esc(r.rolloverLabel)}</span>`
-      : '';
-    return `<li class="remind-item" data-rem-id="${esc(r.id)}">
-      <div class="remind-item-main">
-        <span class="remind-item-text">${esc(r.text)}</span>
-        ${tagHtml}
-      </div>
-      <div class="remind-item-actions">
-        <button class="remind-act done" type="button" data-rem-done="${esc(r.id)}" aria-label="Done: ${esc(r.text)}" title="Done">✓</button>
-        <button class="remind-act tomorrow" type="button" data-rem-tomorrow="${esc(r.id)}" aria-label="Move to tomorrow: ${esc(r.text)}" title="Tomorrow">→</button>
-        <button class="remind-act drop" type="button" data-rem-drop="${esc(r.id)}" aria-label="Let go: ${esc(r.text)}" title="Let go">✕</button>
-      </div>
-    </li>`;
-  }).join('');
-}
-
-function renderHome() {
-  const loc = userLocale();
-  const t = today();
-  const activeDay = selectedDate;
-  const isViewingToday = activeDay === t;
-
-  renderDateSwitcher();
-  renderEnergyStrip();
-  renderViewVisibility();
-  renderBackupReminder();
-  renderReminders();
-
-  // Calm weekly rhythm indicator (no punishing daily streaks)
-  const weeklyDays = computeWeeklyActiveDays();
-  const rhythmChip = $('#rhythmChip');
-  if (rhythmChip) {
-    if (state.areas.length && weeklyDays > 0) {
-      rhythmChip.textContent = weeklyDays >= 3
-        ? `🌿 Steady week · ${weeklyDays}/7 days`
-        : `🌿 ${weeklyDays} active ${weeklyDays === 1 ? 'day' : 'days'} this week`;
-      rhythmChip.hidden = false;
-    } else {
-      rhythmChip.hidden = true;
-    }
-  }
-
-  renderSuggestedAreas();
-
-  const hasAreas = state.areas.length > 0;
-  $('#areasEmpty').hidden = hasAreas;
-  $('#areasProgress').hidden = !hasAreas;
-  const countMeta = $('#areasCountMeta');
-
-  if (!hasAreas) {
-    if (countMeta) countMeta.hidden = true;
-    renderStarterPacks();
-    $('#areasGrid').innerHTML = '';
-  } else {
-    const doneCount = state.areas.filter((a) => isDoneOn(activeDay, a.id)).length;
-    if (countMeta) {
-      countMeta.textContent = `${doneCount}/${state.areas.length} active`;
-      countMeta.hidden = false;
-    }
-    $('#areasProgress').textContent = `${doneCount} of ${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'} active ${formatFriendlyDateRef(activeDay)} · tap any tile for details`;
-
-    const formatTileNumeric = (val, unit) => {
-      if (val == null || !Number.isFinite(Number(val))) return '';
-      if (normalizeUnit(unit) === 'min') {
-        const m = Math.round(Number(val));
-        return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ''}` : `${m}m`;
-      }
-      return formatNumberCompact(val);
-    };
-
-    const tilesHtml = state.areas.map((a) => {
-      const done = isDoneOn(activeDay, a.id);
-      const dayMetricVal = a.metric?.enabled ? areaMetricOnDate(a, state.entries, activeDay) : null;
-      const tileVal = dayMetricVal != null ? formatTileNumeric(dayMetricVal, a.metric.unit) : '';
-      const landed = recentlyLandedAreaIds.has(a.id);
-
-      const ariaStatus = dayMetricVal != null && a.metric?.enabled
-        ? `${formatMetricShort(dayMetricVal, a.metric.unit)} logged`
-        : (done ? `active ${formatFriendlyDateRef(activeDay)}` : 'tap to open');
-
-      return `<button
-        class="area-tile${done ? ' done' : ''}${tileVal ? ' has-val' : ''}${landed ? ' lumi-landed' : ''}"
-        type="button"
-        style="--c: ${safeColor(a.color)}"
-        data-open-area="${esc(a.id)}"
-        title="${esc(a.name)}"
-        aria-label="${esc(`${a.name} — ${ariaStatus}`)}"
-      >
-        ${tileVal ? `<span class="area-tile-val">${esc(tileVal)}</span>` : ''}
-        ${done ? '<span class="area-tile-check" aria-hidden="true">✓</span>' : ''}
-        <span class="area-tile-icon" aria-hidden="true">${a.icon}</span>
-        <span class="area-tile-name">${esc(a.name)}</span>
-      </button>`;
-    }).join('');
-
-    const addTileHtml = `<button
-      class="area-tile area-tile-add"
-      type="button"
-      data-add-area="true"
-      title="New focus area"
-      aria-label="New focus area"
-    ><span class="area-tile-plus" aria-hidden="true">+</span></button>`;
-
-    $('#areasGrid').innerHTML = tilesHtml + addTileHtml;
-  }
-
-  // Other / Inbox
-  renderInbox();
-
-  // 7-day overview (only shown once at least one focus area exists)
-  $('#weekSection').hidden = !hasAreas;
-  if (hasAreas) {
-    const days = Array.from({ length: 7 }, (_, i) => addDays(new Date(), i - 6));
-    $('#weekTable').innerHTML = `<table>
-      <tr>
-        <th></th>
-        ${days.map((d) => `<th title="${esc(d.toLocaleDateString(loc, { weekday: 'long', day: 'numeric', month: 'long' }))}">${esc(d.toLocaleDateString(loc, { weekday: 'narrow' }))}<br><small>${d.getDate()}</small></th>`).join('')}
-        <th>7d</th>
-      </tr>
-      ${state.areas.map((a) => `<tr style="--c: ${safeColor(a.color)}">
-        <td title="${esc(a.name)}">${a.icon} ${esc(a.name)}</td>
-        ${days.map((d) => `<td><span class="dot${isDoneOn(dateKey(d), a.id) ? ' y' : ''}"></span></td>`).join('')}
-        <td>${esc(last7Short(a.id))}</td>
-      </tr>`).join('')}
-    </table>`;
-  }
-}
-
-function renderDetail() {
-  const area = state.areas.find((a) => a.id === openAreaId);
-  if (!area) {
-    closeDetail();
-    return;
-  }
-
-  const loc = userLocale();
-  const t = today();
-  const m0 = mondayOf(new Date());
-  const tw = areaStats(area.id, dateKey(m0), t);
-  const lw = areaStats(area.id, dateKey(addDays(m0, -7)), dateKey(addDays(m0, -1)));
-  const days = Array.from({ length: 7 }, (_, i) => addDays(new Date(), i - 6));
-
-  const useMetric = Boolean(area.metric?.enabled && area.metric.unit);
-  const perDay = days.map((d) => {
-    const dk = dateKey(d);
-    const st = areaStats(area.id, dk, dk);
-    const mv = useMetric ? areaMetricOnDate(area, state.entries, dk) : null;
-    return { ...st, metricVal: mv };
-  });
-  const useMin = !useMetric && perDay.some((p) => p.min > 0);
-  const vals = perDay.map((p) => (useMetric ? (p.metricVal || 0) : (useMin ? p.min : p.count)));
-  const maxVal = Math.max(1, ...vals);
-
-  const barsHtml = days.map((d, i) => {
-    const v = vals[i];
-    const barLabel = !v
-      ? ''
-      : (useMetric ? formatNumberCompact(v) : (useMin ? formatMin(v) : String(v)));
-    return `
-      <div class="bar">
-        <b>${esc(barLabel)}</b>
-        <i style="height: ${Math.round((v / maxVal) * 70)}px"></i>
-        <span>${esc(d.toLocaleDateString(loc, { weekday: 'narrow' }))}</span>
-      </div>
-    `;
-  }).join('');
-
-  const weeksHtml = [0, 1, 2, 3].map((i) => {
-    const start = addDays(m0, -7 * i);
-    const r = areaStats(area.id, dateKey(start), dateKey(addDays(start, 6)));
-    return `<tr>
-      <td>${i ? esc(start.toLocaleDateString(loc, { day: 'numeric', month: 'short' })) : 'This week'}</td>
-      <td>${r.min ? esc(formatMin(r.min)) : '–'}</td>
-      <td>${r.days}/7 days</td>
-      <td>${r.count} logged</td>
-    </tr>`;
-  }).join('');
-
-  let metricCard = '';
-  if (useMetric) {
-    const metricEntries = state.entries
-      .filter((e) => e.areaId === area.id && entryMetricValueForArea(e, area) != null)
-      .sort((a, b) => (a.date < b.date ? -1 : 1));
-    if (metricEntries.length) {
-      if (area.metric.mode === 'latest') {
-        const first = entryMetricValueForArea(metricEntries[0], area);
-        const latest = entryMetricValueForArea(metricEntries[metricEntries.length - 1], area);
-        const diff = latest - first;
-        metricCard = `<div class="stat-tile" style="margin-top: 10px;">
-          <b>${esc(formatMetricShort(latest, area.metric.unit))}</b>
-          <span>latest logged${metricEntries.length > 1 ? ` · ${diff > 0 ? '+' : ''}${diff.toFixed(1)} ${esc(area.metric.unit)} since ${esc(metricEntries[0].date)}` : ''}</span>
-        </div>`;
-      } else {
-        const weekTotal = state.entries
-          .filter((e) => e.areaId === area.id && e.date >= dateKey(m0) && e.date <= t)
-          .reduce((s, e) => s + (entryMetricValueForArea(e, area) || 0), 0);
-        const targetTxt = area.metric.target ? ` · daily target ${formatNumberCompact(area.metric.target)} ${area.metric.unit}` : '';
-        metricCard = `<div class="stat-tile" style="margin-top: 10px;">
-          <b>${esc(formatMetricShort(weekTotal, area.metric.unit))}</b>
-          <span>logged this week${esc(targetTxt)}</span>
-        </div>`;
-      }
-    }
-  }
-
-  const recent = state.entries
-    .filter((e) => e.areaId === area.id)
-    .sort((a, b) => (a.date < b.date ? 1 : -1))
-    .slice(0, 12);
-
-  const showCustomMetricInput = useMetric && normalizeUnit(area.metric.unit) !== 'min';
-
-  $('#detail').innerHTML = `
-    <div class="detail-topbar">
-      <button class="btn sm" id="detailBack" type="button">← Back</button>
-      <div class="detail-topbar-actions">
-        <button class="btn sm" id="detailEditTop" type="button" aria-label="Edit focus area">✏️ Edit</button>
-        <button class="btn sm danger" id="detailDeleteTop" type="button">Remove area</button>
-      </div>
-    </div>
-    <h1 style="margin-top: 14px;">${area.icon} ${esc(area.name)}</h1>
-    ${area.description ? `<div class="sub" style="margin-top: 4px;">Keywords: ${esc(area.description)}</div>` : ''}
-
-    <div class="stat-grid">
-      <div class="stat-tile"><b>${tw.min ? esc(formatMin(tw.min)) : '–'}</b><span>this week</span></div>
-      <div class="stat-tile"><b>${tw.days}${area.goalDays ? `/${area.goalDays}` : '/7'}</b><span>${area.goalDays ? 'weekly goal' : 'days active'}</span></div>
-      <div class="stat-tile"><b>${tw.count}</b><span>entries</span></div>
-    </div>
-    <div class="sub">Last week: ${lw.min ? esc(formatMin(lw.min)) : 'resting week'}, ${lw.days} active ${lw.days === 1 ? 'day' : 'days'}.</div>
-    ${metricCard}
-
-    <div class="sec-head"><h2>Last 7 days${useMetric ? ` (${esc(area.metric.unit)})` : ''}</h2></div>
-    <div class="card-box"><div class="bars" style="--c: ${safeColor(area.color)}">${barsHtml}</div></div>
-
-    <div class="sec-head"><h2>Week by week</h2></div>
-    <div class="card-box"><table>${weeksHtml}</table></div>
-
-    <div class="sec-head"><h2>Add note for ${esc(formatFriendlyDateRef(selectedDate))}</h2></div>
-    <form class="form-row" id="detailAddForm">
-      <input class="field" id="detailText" placeholder="What did you do?" style="flex: 1 1 100%;">
-      <input class="field" id="detailMin" type="number" min="0" inputmode="numeric" placeholder="Minutes" style="width: 108px;">
-      ${showCustomMetricInput ? `<input class="field" id="detailMetricVal" type="number" step="any" min="0" inputmode="decimal" placeholder="${esc(area.metric.unit)}" style="width: 116px;">` : ''}
-      <button class="btn pri sm" type="submit">Add</button>
-    </form>
-
-    <div class="sec-head"><h2>Recent notes</h2></div>
-    <ul class="log-list" id="detailLogList">
-      ${recent.length ? recent.map((e) => renderEntryRow(e, { showDate: true })).join('') : `<li class="log-item"><span class="sub">No notes here yet — showing up counts whenever you're ready.</span></li>`}
-    </ul>
-
-    <div class="sec-head"><h2>Edit focus area</h2></div>
-    <form class="card-box" id="detailEditAreaForm">
-      <div class="form-row" style="margin-bottom: 10px;">
-        <input class="field" id="editAreaIcon" value="${esc(area.icon)}" maxlength="14" style="width: 60px; text-align: center; font-size: 18px;" aria-label="Icon">
-        <button class="btn sm" id="detailIconPickerToggle" type="button" aria-expanded="false" aria-controls="detailIconPicker">Icons ▾</button>
-        <input class="field" id="editAreaName" value="${esc(area.name)}" maxlength="40" required style="flex: 1;" aria-label="Name">
-        <input class="field" id="editAreaColor" type="color" value="${safeColor(area.color)}" style="width: 50px; padding: 3px;" aria-label="Colour">
-      </div>
-      <div class="emoji-picker-scroll detail-icon-picker" id="detailIconPicker" hidden role="group" aria-label="Choose focus area icon">
-        ${renderIconPickerMarkup(area.icon, 'data-detail-pick-emoji')}
-      </div>
-      <div class="form-row" style="margin-bottom: 10px;">
-        <input class="field" id="editAreaDesc" value="${esc(area.description || '')}" maxlength="160" placeholder="Keywords for sorting (optional)" style="flex: 1;">
-        <input class="field" id="editAreaGoal" type="number" min="0" max="7" value="${area.goalDays || 0}" style="width: 72px;" aria-label="Weekly goal days" title="Goal days per week">
-      </div>
-      <div class="metric-config-box" style="margin-bottom: 12px;">
-        <label class="check-row" style="font-weight: 600;">
-          <input id="editAreaMetricToggle" type="checkbox"${area.metric?.enabled ? ' checked' : ''}>
-          <span>Track a number</span>
-        </label>
-        <div class="metric-fields" id="editAreaMetricFields"${area.metric?.enabled ? '' : ' hidden'}>
-          <div class="form-row" style="gap: 8px;">
-            <input class="field" id="editAreaMetricUnit" value="${esc(area.metric?.unit || '')}" maxlength="18" placeholder="Unit (kg, min, km, pages…)" style="flex: 1 1 110px;">
-            <select class="field" id="editAreaMetricMode" style="flex: 1 1 130px;">
-              <option value="sum"${area.metric?.mode !== 'latest' ? ' selected' : ''}>Daily total</option>
-              <option value="latest"${area.metric?.mode === 'latest' ? ' selected' : ''}>Latest value</option>
-            </select>
-            <input class="field" id="editAreaMetricTarget" type="number" step="any" min="0" value="${area.metric?.target ?? ''}" placeholder="Target" style="width: 90px;">
-          </div>
-        </div>
-      </div>
-      <div class="form-row" style="justify-content: flex-end;">
-        <button class="btn pri sm" type="submit">Save changes</button>
-      </div>
-    </form>
-  `;
-}
-
-let weeklyRecapText = null;
-let weeklyRecapSource = null;
-let weeklyRecapLoading = false;
+/* ---------------- Insights & View Navigation ---------------- */
 
 function renderInsights() {
   renderInsightsView($('#insightsView'), state, {
@@ -2044,7 +899,7 @@ async function handleWeeklyRecap() {
       anthropicKey: getApiKey(),
       proxyEndpoint: getProxyEndpoint()
     });
-    updateModeTag();
+    settings.updateModeTag();
   }
 
   weeklyRecapLoading = false;
@@ -2060,9 +915,9 @@ async function handleWeeklyRecap() {
 }
 
 function render() {
-  renderHome();
+  renderer.renderHome();
   if (activeView === 'insights') renderInsights();
-  if (openAreaId) renderDetail();
+  if (openAreaId) renderer.renderDetail();
 }
 
 function pushUiHistory(stateObj) {
@@ -2079,7 +934,7 @@ function openDetail(areaId, { fromPopstate = false } = {}) {
   if (!fromPopstate && !(history.state?.lumiView === 'detail' && history.state?.detail === areaId)) {
     pushUiHistory({ lumiView: 'detail', detail: areaId });
   }
-  renderDetail();
+  renderer.renderDetail();
 }
 
 function closeDetail({ fromPopstate = false } = {}) {
@@ -2089,7 +944,7 @@ function closeDetail({ fromPopstate = false } = {}) {
   activeView = 'today';
   document.body.classList.remove('det');
   window.scrollTo(0, 0);
-  renderHome();
+  renderer.renderHome();
   if (wasOpen && !fromPopstate && history.state?.lumiView === 'detail') {
     try { history.back(); } catch (_) {}
   }
@@ -2146,7 +1001,7 @@ function openAreaModal(arg = '') {
   }
 
   $('#areaFormMsg').textContent = '';
-  renderModalPickers();
+  renderer.renderModalPickers(selectedColor);
   syncUnitPresetChips();
   const wasHidden = modal.hidden;
   modal.hidden = false;
@@ -2168,19 +1023,6 @@ function closeAreaModal({ fromPopstate = false } = {}) {
   if (wasVisible && !fromPopstate && history.state?.lumiView === 'modal' && history.state?.modal === 'area') {
     try { history.back(); } catch (_) {}
   }
-}
-
-function renderModalPickers() {
-  const curIcon = $('#newAreaIcon').value;
-  const preview = $('#areaIconPreview');
-  if (preview) preview.textContent = safeIcon(curIcon);
-  $('#emojiGrid').innerHTML = renderIconPickerMarkup(curIcon, 'data-pick-emoji');
-  const swatches = PALETTE.some((c) => c.toLowerCase() === selectedColor.toLowerCase())
-    ? PALETTE
-    : [selectedColor, ...PALETTE];
-  $('#swatchRow').innerHTML = swatches.map(
-    (c) => `<button type="button" class="swatch${c.toLowerCase() === selectedColor.toLowerCase() ? ' sel' : ''}" data-pick-color="${c}" style="background: ${c}" aria-label="Choose colour ${c}"></button>`
-  ).join('');
 }
 
 function createFocusArea({ name, icon, color, description = '', goalDays = 0, metric = null, tracksWeight = false }) {
@@ -2225,7 +1067,7 @@ function acceptSuggestedAreas() {
   const chosen = pendingSuggestedAreas.filter((s) => s.selected);
   if (!chosen.length) {
     pendingSuggestedAreas = [];
-    renderHome();
+    renderer.renderHome();
     return;
   }
 
@@ -2296,437 +1138,8 @@ function promoteInboxEntry(entryId, suggestedName) {
   showBanner(`Created "${area.name}" and moved ${moved} ${moved === 1 ? 'item' : 'items'} out of Inbox.`, { allowUndo: true });
 }
 
-/* ---------------- Settings & Theme ---------------- */
+/* ---------------- Delete Focus Area Modal ---------------- */
 
-function updateBackupInfo() {
-  const el = $('#backupInfo');
-  if (!el) return;
-  let last = null;
-  try { last = localStorage.getItem(BACKUP_TS_STORAGE); } catch (_) {}
-  const remCount = (state.reminders || []).filter((r) => r.status !== 'done').length;
-  const remPart = remCount ? `, ${remCount} ${remCount === 1 ? 'reminder' : 'reminders'}` : '';
-  el.textContent = `${state.areas.length} focus ${state.areas.length === 1 ? 'area' : 'areas'}, ${state.entries.length} ${state.entries.length === 1 ? 'entry' : 'entries'}${remPart} stored locally. ${last ? `Last backup: ${last.slice(0, 10)}.` : 'No backup downloaded yet.'}`;
-}
-
-function updateSettingsAiStatus() {
-  const active = getActiveAiProvider();
-  const trialRemaining = getTrialRemaining();
-  const info = getProviderDisplayInfo(active, { trialRemaining });
-  const statusEl = $('#settingsAiStatus');
-  if (statusEl) statusEl.textContent = `Active engine: ${info.detail}`;
-  const trialOpt = $('#aiTrialOption');
-  if (trialOpt) trialOpt.hidden = !getProxyEndpoint();
-}
-
-function openSettingsModal() {
-  const hasGemini = Boolean(getGeminiKey());
-  $('#geminiKeyInput').value = '';
-  $('#geminiKeyInput').placeholder = hasGemini ? 'Gemini key saved — paste a new one to replace' : 'AIza…';
-  $('#clearGeminiKeyBtn').hidden = !hasGemini;
-
-  const hasKey = Boolean(getApiKey());
-  $('#apiKeyInput').value = '';
-  $('#apiKeyInput').placeholder = hasKey ? 'Key saved — paste a new one to replace' : 'sk-ant-…';
-  $('#clearKeyBtn').hidden = !hasKey;
-
-  $('#aiProviderSelect').value = getAiProvider();
-  $('#settingsMsg').textContent = '';
-  try { $('#voiceLangSelect').value = localStorage.getItem(LANG_STORAGE) || ''; } catch (_) {}
-  updateSettingsAiStatus();
-  updateBackupInfo();
-  const modal = $('#settingsModal');
-  const wasHidden = modal.hidden;
-  modal.hidden = false;
-  if (wasHidden && !(history.state?.lumiView === 'modal' && history.state?.modal === 'settings')) {
-    pushUiHistory({ lumiView: 'modal', modal: 'settings', detail: openAreaId || null });
-  }
-}
-
-function closeSettingsModal({ fromPopstate = false } = {}) {
-  const modal = $('#settingsModal');
-  const wasVisible = !modal.hidden;
-  modal.hidden = true;
-  if (wasVisible && fromPopstate !== true && history.state?.lumiView === 'modal' && history.state?.modal === 'settings') {
-    try { history.back(); } catch (_) {}
-  }
-}
-
-function applyTheme(theme) {
-  if (theme === 'dark' || theme === 'light') {
-    document.documentElement.dataset.theme = theme;
-  } else {
-    delete document.documentElement.dataset.theme;
-  }
-}
-
-function toggleTheme() {
-  const cur = document.documentElement.dataset.theme;
-  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const next = cur ? (cur === 'dark' ? 'light' : 'dark') : (prefersDark ? 'light' : 'dark');
-  applyTheme(next);
-  try { localStorage.setItem(THEME_STORAGE, next); } catch (_) {}
-}
-
-/* ---------------- Event Listeners ---------------- */
-
-// Top-right Insights icon button toggles between Today and Insights
-$('#insightsBtn').addEventListener('click', () => {
-  activeView = activeView === 'insights' ? 'today' : 'insights';
-  render();
-});
-
-$('#insightsView').addEventListener('click', (e) => {
-  if (e.target.closest('#weeklyRecapBtn')) {
-    handleWeeklyRecap();
-  }
-});
-
-// Date navigation (< Yesterday | Today > + native date picker)
-$('#prevDayBtn').addEventListener('click', () => {
-  selectedDate = shiftDateKey(selectedDate, -1);
-  editingEntryId = null;
-  renderHome();
-});
-
-$('#nextDayBtn').addEventListener('click', () => {
-  const next = shiftDateKey(selectedDate, 1);
-  selectedDate = next > today() ? today() : next;
-  editingEntryId = null;
-  renderHome();
-});
-
-$('#dateLabelBtn').addEventListener('click', () => {
-  const picker = $('#datePickerInput');
-  if (picker && typeof picker.showPicker === 'function') {
-    try { picker.showPicker(); } catch (_) {}
-  }
-});
-
-$('#datePickerInput').addEventListener('change', (e) => {
-  const val = e.target.value;
-  if (!val) return;
-  selectedDate = val > today() ? today() : val;
-  editingEntryId = null;
-  renderHome();
-});
-
-$('#jumpTodayBtn').addEventListener('click', () => {
-  selectedDate = today();
-  editingEntryId = null;
-  renderHome();
-});
-
-// Quiet daily energy pills
-$('#energyStrip').addEventListener('click', (e) => {
-  const btn = e.target.closest('.energy-pill');
-  if (!btn) return;
-  const val = btn.dataset.energy;
-  const cur = getEnergyForDate(selectedDate);
-  const next = cur === val ? null : val;
-  setEnergyForDate(selectedDate, next, { announce: Boolean(next) });
-});
-
-// Gentle "Remind me" collapsible bar, manual add & 1-tap anti-guilt actions
-$('#remindToggleBtn').addEventListener('click', () => {
-  const { allActive } = getActiveRemindersForView(state.reminders, today());
-  if (!allActive.length) {
-    const form = $('#remindAddForm');
-    form.hidden = !form.hidden;
-    if (!form.hidden) $('#remindInput').focus();
-    return;
-  }
-  remindersExpanded = !remindersExpanded;
-  renderReminders();
-});
-
-$('#addReminderBtn').addEventListener('click', () => {
-  const form = $('#remindAddForm');
-  form.hidden = !form.hidden;
-  if (!form.hidden) {
-    $('#remindInput').focus();
-  }
-});
-
-$('#remindDayToggle').addEventListener('click', () => {
-  const btn = $('#remindDayToggle');
-  const next = btn.dataset.day === 'tomorrow' ? 'today' : 'tomorrow';
-  btn.dataset.day = next;
-  btn.textContent = next === 'tomorrow' ? 'Tomorrow' : 'Today';
-});
-
-$('#remindAddForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const input = $('#remindInput');
-  const text = input.value.trim().slice(0, 140);
-  if (!text) return;
-  const dayChoice = $('#remindDayToggle').dataset.day === 'tomorrow' ? 'tomorrow' : 'today';
-  const targetDate = dayChoice === 'tomorrow' ? shiftDateKey(today(), 1) : today();
-
-  undoSnapshot = takeUndoSnapshot();
-  if (!Array.isArray(state.reminders)) state.reminders = [];
-  state.reminders.push({
-    id: makeId('rem'),
-    text,
-    date: targetDate,
-    status: 'open',
-    createdAt: new Date().toISOString()
-  });
-  input.value = '';
-  $('#remindAddForm').hidden = true;
-  $('#remindDayToggle').dataset.day = 'today';
-  $('#remindDayToggle').textContent = 'Today';
-  saveState();
-  playSoftPop();
-  renderReminders();
-  triggerPostLogReaction();
-  showBanner(`Added "${text}" to Remind me for ${dayChoice}.`, { allowUndo: true });
-});
-
-$('#remindList').addEventListener('click', (e) => {
-  const doneBtn = e.target.closest('[data-rem-done]');
-  if (doneBtn) {
-    const id = doneBtn.dataset.remDone;
-    const item = (state.reminders || []).find((r) => r.id === id);
-    if (!item) return;
-    undoSnapshot = takeUndoSnapshot();
-    item.status = 'done';
-    saveState();
-    playSortedChime();
-    renderReminders();
-    showBanner(`Checked off "${item.text}".`, { allowUndo: true });
-    return;
-  }
-
-  const tomorrowBtn = e.target.closest('[data-rem-tomorrow]');
-  if (tomorrowBtn) {
-    const id = tomorrowBtn.dataset.remTomorrow;
-    const item = (state.reminders || []).find((r) => r.id === id);
-    if (!item) return;
-    undoSnapshot = takeUndoSnapshot();
-    const tomorrowKey = shiftDateKey(today(), 1);
-    item.date = item.date >= tomorrowKey ? shiftDateKey(item.date, 1) : tomorrowKey;
-    saveState();
-    playSoftPop();
-    renderReminders();
-    showBanner(`Moved "${item.text}" to ${item.date === tomorrowKey ? 'tomorrow' : formatFriendlyDateRef(item.date)}.`, { allowUndo: true });
-    return;
-  }
-
-  const dropBtn = e.target.closest('[data-rem-drop]');
-  if (dropBtn) {
-    const id = dropBtn.dataset.remDrop;
-    const item = (state.reminders || []).find((r) => r.id === id);
-    if (!item) return;
-    undoSnapshot = takeUndoSnapshot();
-    state.reminders = state.reminders.filter((r) => r.id !== id);
-    saveState();
-    playSoftPop();
-    renderReminders();
-    showBanner(`Let go of "${item.text}".`, { allowUndo: true });
-  }
-});
-
-// Talk-first cold-start suggested focus areas
-$('#suggestedChips').addEventListener('click', (e) => {
-  const chip = e.target.closest('[data-toggle-suggested]');
-  if (!chip) return;
-  const idx = Number(chip.dataset.toggleSuggested);
-  if (!pendingSuggestedAreas[idx]) return;
-  pendingSuggestedAreas[idx].selected = !pendingSuggestedAreas[idx].selected;
-  renderSuggestedAreas();
-});
-$('#acceptSuggestedBtn').addEventListener('click', acceptSuggestedAreas);
-$('#customizeSuggestedBtn').addEventListener('click', () => openAreaModal());
-$('#dismissSuggestedBtn').addEventListener('click', () => {
-  pendingSuggestedAreas = [];
-  renderSuggestedAreas();
-});
-
-// 1-Click Starter Packs
-$('#starterPacksGrid').addEventListener('click', (e) => {
-  const card = e.target.closest('[data-starter-pack]');
-  if (!card) return;
-  applyStarterPack(card.dataset.starterPack);
-});
-
-$('#orbBtn').addEventListener('click', () => startListening());
-$('#doneSpeakingBtn').addEventListener('click', () => stopThenSend());
-$('#editLiveBtn').addEventListener('click', () => pauseListeningToEdit());
-$('#cancelListenBtn').addEventListener('click', () => cancelListening());
-$('#liveStage').addEventListener('click', () => {
-  if (userWantsListening || isListening) pauseListeningToEdit();
-});
-$('#liveStage').addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && (userWantsListening || isListening)) {
-    e.preventDefault();
-    pauseListeningToEdit();
-  }
-});
-$('#resumeMicBtn').addEventListener('click', () => {
-  startListening($('#say').value.trim());
-});
-$('#typeToggleBtn').addEventListener('click', () => {
-  const drawer = $('#typeDrawer');
-  const nextHidden = !drawer.hidden;
-  drawer.hidden = nextHidden;
-  $('#typeToggleBtn').textContent = nextHidden ? '⌨️ Type instead' : '⌨️ Hide typing';
-  if (!nextHidden) $('#say').focus();
-});
-$('#sortedBtn').addEventListener('click', handleSort);
-$('#clearBtn').addEventListener('click', () => {
-  cancelListening({ quiet: true });
-  playSoftPop();
-  $('#say').value = '';
-  $('#resumeMicBtn').hidden = true;
-  if (SpeechRec) {
-    $('#typeDrawer').hidden = true;
-    $('#typeToggleBtn').textContent = '⌨️ Type instead';
-  }
-  hideBanner();
-  setAssistantUI('idle', nextIdleGreeting());
-});
-$('#undoBtn').addEventListener('click', handleUndo);
-
-// Pressing Enter (without Shift) sends straight to Lazlu
-$('#say').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    handleSort();
-  }
-});
-
-// Focus area modal triggers & generic numeric tracking controls
-$('#createFirstAreaBtn').addEventListener('click', () => openAreaModal());
-$('#closeAreaModal').addEventListener('click', closeAreaModal);
-$('#cancelAreaModal').addEventListener('click', closeAreaModal);
-$('#areaModal').addEventListener('click', (e) => {
-  if (e.target === $('#areaModal')) closeAreaModal();
-});
-
-$('#newAreaMetricToggle').addEventListener('change', (e) => {
-  $('#newAreaMetricFields').hidden = !e.target.checked;
-  if (e.target.checked && !$('#newAreaMetricUnit').value.trim()) {
-    $('#newAreaMetricUnit').value = 'min';
-    syncUnitPresetChips();
-  }
-});
-
-$('#unitPresetRow').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-unit-preset]');
-  if (!btn) return;
-  const preset = btn.dataset.unitPreset;
-  $('#newAreaMetricUnit').value = preset;
-  $('#newAreaMetricMode').value = preset === 'kg' ? 'latest' : 'sum';
-  syncUnitPresetChips();
-});
-
-$('#newAreaMetricUnit').addEventListener('input', syncUnitPresetChips);
-
-$('#newAreaName').addEventListener('input', (e) => {
-  if (editingAreaId) return;
-  const val = e.target.value.trim();
-  if (!val) return;
-  const guessed = guessEmoji(val);
-  if (guessed !== '✨') {
-    $('#newAreaIcon').value = guessed;
-    renderModalPickers();
-  }
-});
-
-function syncEmojiSelectionInContainer(container, value, dataAttr = 'data-pick-emoji') {
-  if (!container) return;
-  const selNorm = normalizeEmoji(value);
-  container.querySelectorAll(`[${dataAttr}]`).forEach((btn) => {
-    const isSel = Boolean(selNorm) && normalizeEmoji(btn.getAttribute(dataAttr)) === selNorm;
-    btn.classList.toggle('sel', isSel);
-    btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
-  });
-}
-
-$('#emojiGrid').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-pick-emoji]');
-  if (!btn) return;
-  const val = btn.dataset.pickEmoji;
-  $('#newAreaIcon').value = val;
-  const preview = $('#areaIconPreview');
-  if (preview) preview.textContent = safeIcon(val);
-  syncEmojiSelectionInContainer($('#emojiGrid'), val, 'data-pick-emoji');
-});
-
-$('#newAreaIcon').addEventListener('input', (e) => {
-  const val = e.target.value;
-  const preview = $('#areaIconPreview');
-  if (preview) preview.textContent = safeIcon(val);
-  syncEmojiSelectionInContainer($('#emojiGrid'), val, 'data-pick-emoji');
-});
-
-$('#swatchRow').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-pick-color]');
-  if (!btn) return;
-  selectedColor = btn.dataset.pickColor;
-  renderModalPickers();
-});
-
-$('#areaForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const name = $('#newAreaName').value.trim();
-  if (!name) return;
-  if (state.areas.some((a) => a.id !== editingAreaId && a.name.toLowerCase() === name.toLowerCase())) {
-    $('#areaFormMsg').textContent = 'You already have a focus area with that name.';
-    return;
-  }
-
-  const metricEnabled = $('#newAreaMetricToggle').checked;
-  const metricUnit = $('#newAreaMetricUnit').value.trim();
-  if (metricEnabled && !metricUnit) {
-    $('#areaFormMsg').textContent = 'Pick a unit preset or type a custom unit (or turn off number tracking).';
-    $('#newAreaMetricUnit').focus();
-    return;
-  }
-
-  const metric = metricEnabled
-    ? {
-        enabled: true,
-        unit: metricUnit,
-        mode: $('#newAreaMetricMode').value === 'latest' ? 'latest' : 'sum',
-        target: $('#newAreaMetricTarget').value ? Number($('#newAreaMetricTarget').value) : null
-      }
-    : { enabled: false, unit: '', mode: 'sum', target: null };
-
-  if (editingAreaId) {
-    const area = state.areas.find((a) => a.id === editingAreaId);
-    if (area) {
-      const normMetric = normalizeMetric(metric, false);
-      area.name = name.slice(0, 40);
-      area.icon = safeIcon($('#newAreaIcon').value);
-      area.color = safeColor(selectedColor);
-      area.description = $('#newAreaDesc').value.trim().slice(0, 160);
-      area.goalDays = Math.max(0, Math.min(7, parseInt($('#newAreaGoal').value, 10) || 0));
-      area.metric = normMetric;
-      area.tracksWeight = Boolean(normMetric.enabled && normalizeUnit(normMetric.unit) === 'kg');
-      saveState();
-      playSoftPop();
-    }
-    closeAreaModal();
-    render();
-    return;
-  }
-
-  createFocusArea({
-    name,
-    icon: $('#newAreaIcon').value,
-    color: selectedColor,
-    description: $('#newAreaDesc').value,
-    goalDays: $('#newAreaGoal').value,
-    metric
-  });
-  pendingSuggestedAreas = [];
-  closeAreaModal();
-  render();
-  if (assistantState === 'idle') setAssistantUI('idle', defaultIdleBubble());
-});
-
-// Delete Focus Area Modal helpers
 let pendingDeleteAreaId = null;
 
 function openDeleteAreaModal(areaId) {
@@ -2811,6 +1224,340 @@ function confirmDeleteArea() {
   );
 }
 
+/* ---------------- Event Listeners ---------------- */
+
+// Top-right Insights icon button toggles between Today and Insights
+$('#insightsBtn').addEventListener('click', () => {
+  activeView = activeView === 'insights' ? 'today' : 'insights';
+  render();
+});
+
+$('#insightsView').addEventListener('click', (e) => {
+  if (e.target.closest('#weeklyRecapBtn')) {
+    handleWeeklyRecap();
+  }
+});
+
+// Date navigation (< Yesterday | Today > + native date picker)
+$('#prevDayBtn').addEventListener('click', () => {
+  selectedDate = shiftDateKey(selectedDate, -1);
+  editingEntryId = null;
+  renderer.renderHome();
+});
+
+$('#nextDayBtn').addEventListener('click', () => {
+  const next = shiftDateKey(selectedDate, 1);
+  selectedDate = next > today() ? today() : next;
+  editingEntryId = null;
+  renderer.renderHome();
+});
+
+$('#dateLabelBtn').addEventListener('click', () => {
+  const picker = $('#datePickerInput');
+  if (picker && typeof picker.showPicker === 'function') {
+    try { picker.showPicker(); } catch (_) {}
+  }
+});
+
+$('#datePickerInput').addEventListener('change', (e) => {
+  const val = e.target.value;
+  if (!val) return;
+  selectedDate = val > today() ? today() : val;
+  editingEntryId = null;
+  renderer.renderHome();
+});
+
+$('#jumpTodayBtn').addEventListener('click', () => {
+  selectedDate = today();
+  editingEntryId = null;
+  renderer.renderHome();
+});
+
+// Quiet daily energy pills
+$('#energyStrip').addEventListener('click', (e) => {
+  const btn = e.target.closest('.energy-pill');
+  if (!btn) return;
+  const val = btn.dataset.energy;
+  const cur = getEnergyForDate(selectedDate);
+  const next = cur === val ? null : val;
+  setEnergyForDate(selectedDate, next, { announce: Boolean(next) });
+});
+
+// Gentle "Remind me" collapsible bar, manual add & 1-tap anti-guilt actions
+$('#remindToggleBtn').addEventListener('click', () => {
+  const { allActive } = getActiveRemindersForView(state.reminders, today());
+  if (!allActive.length) {
+    const form = $('#remindAddForm');
+    form.hidden = !form.hidden;
+    if (!form.hidden) $('#remindInput').focus();
+    return;
+  }
+  remindersExpanded = !remindersExpanded;
+  renderer.renderReminders();
+});
+
+$('#addReminderBtn').addEventListener('click', () => {
+  const form = $('#remindAddForm');
+  form.hidden = !form.hidden;
+  if (!form.hidden) {
+    $('#remindInput').focus();
+  }
+});
+
+$('#remindDayToggle').addEventListener('click', () => {
+  const btn = $('#remindDayToggle');
+  const next = btn.dataset.day === 'tomorrow' ? 'today' : 'tomorrow';
+  btn.dataset.day = next;
+  btn.textContent = next === 'tomorrow' ? 'Tomorrow' : 'Today';
+});
+
+$('#remindAddForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#remindInput');
+  const text = input.value.trim().slice(0, 140);
+  if (!text) return;
+  const dayChoice = $('#remindDayToggle').dataset.day === 'tomorrow' ? 'tomorrow' : 'today';
+  const targetDate = dayChoice === 'tomorrow' ? shiftDateKey(today(), 1) : today();
+
+  undoSnapshot = takeUndoSnapshot();
+  if (!Array.isArray(state.reminders)) state.reminders = [];
+  state.reminders.push({
+    id: makeId('rem'),
+    text,
+    date: targetDate,
+    status: 'open',
+    createdAt: new Date().toISOString()
+  });
+  input.value = '';
+  $('#remindAddForm').hidden = true;
+  $('#remindDayToggle').dataset.day = 'today';
+  $('#remindDayToggle').textContent = 'Today';
+  saveState();
+  playSoftPop();
+  renderer.renderReminders();
+  triggerPostLogReaction();
+  showBanner(`Added "${text}" to Remind me for ${dayChoice}.`, { allowUndo: true });
+});
+
+$('#remindList').addEventListener('click', (e) => {
+  const doneBtn = e.target.closest('[data-rem-done]');
+  if (doneBtn) {
+    const id = doneBtn.dataset.remDone;
+    const item = (state.reminders || []).find((r) => r.id === id);
+    if (!item) return;
+    undoSnapshot = takeUndoSnapshot();
+    item.status = 'done';
+    saveState();
+    playSortedChime();
+    renderer.renderReminders();
+    showBanner(`Checked off "${item.text}".`, { allowUndo: true });
+    return;
+  }
+
+  const tomorrowBtn = e.target.closest('[data-rem-tomorrow]');
+  if (tomorrowBtn) {
+    const id = tomorrowBtn.dataset.remTomorrow;
+    const item = (state.reminders || []).find((r) => r.id === id);
+    if (!item) return;
+    undoSnapshot = takeUndoSnapshot();
+    const tomorrowKey = shiftDateKey(today(), 1);
+    item.date = item.date >= tomorrowKey ? shiftDateKey(item.date, 1) : tomorrowKey;
+    saveState();
+    playSoftPop();
+    renderer.renderReminders();
+    showBanner(`Moved "${item.text}" to ${item.date === tomorrowKey ? 'tomorrow' : formatFriendlyDateRef(item.date)}.`, { allowUndo: true });
+    return;
+  }
+
+  const dropBtn = e.target.closest('[data-rem-drop]');
+  if (dropBtn) {
+    const id = dropBtn.dataset.remDrop;
+    const item = (state.reminders || []).find((r) => r.id === id);
+    if (!item) return;
+    undoSnapshot = takeUndoSnapshot();
+    state.reminders = state.reminders.filter((r) => r.id !== id);
+    saveState();
+    playSoftPop();
+    renderer.renderReminders();
+    showBanner(`Let go of "${item.text}".`, { allowUndo: true });
+  }
+});
+
+// Talk-first cold-start suggested focus areas
+$('#suggestedChips').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-toggle-suggested]');
+  if (!chip) return;
+  const idx = Number(chip.dataset.toggleSuggested);
+  if (!pendingSuggestedAreas[idx]) return;
+  pendingSuggestedAreas[idx].selected = !pendingSuggestedAreas[idx].selected;
+  renderer.renderSuggestedAreas();
+});
+$('#acceptSuggestedBtn').addEventListener('click', acceptSuggestedAreas);
+$('#customizeSuggestedBtn').addEventListener('click', () => openAreaModal());
+$('#dismissSuggestedBtn').addEventListener('click', () => {
+  pendingSuggestedAreas = [];
+  renderer.renderSuggestedAreas();
+});
+
+// 1-Click Starter Packs
+$('#starterPacksGrid').addEventListener('click', (e) => {
+  const card = e.target.closest('[data-starter-pack]');
+  if (!card) return;
+  applyStarterPack(card.dataset.starterPack);
+});
+
+// Typing drawer & send controls
+$('#typeToggleBtn').addEventListener('click', () => {
+  const drawer = $('#typeDrawer');
+  const nextHidden = !drawer.hidden;
+  drawer.hidden = nextHidden;
+  $('#typeToggleBtn').textContent = nextHidden ? '⌨️ Type instead' : '⌨️ Hide typing';
+  if (!nextHidden) $('#say').focus();
+});
+$('#sortedBtn').addEventListener('click', handleSort);
+$('#clearBtn').addEventListener('click', () => {
+  voice.cancelListening({ quiet: true });
+  playSoftPop();
+  $('#say').value = '';
+  $('#resumeMicBtn').hidden = true;
+  if (SpeechRec) {
+    $('#typeDrawer').hidden = true;
+    $('#typeToggleBtn').textContent = '⌨️ Type instead';
+  }
+  hideBanner();
+  setAssistantUI('idle', nextIdleGreeting());
+});
+$('#undoBtn').addEventListener('click', handleUndo);
+
+// Pressing Enter (without Shift) sends straight to Lazlu
+$('#say').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    handleSort();
+  }
+});
+
+// Focus area modal triggers & generic numeric tracking controls
+$('#createFirstAreaBtn').addEventListener('click', () => openAreaModal());
+$('#closeAreaModal').addEventListener('click', closeAreaModal);
+$('#cancelAreaModal').addEventListener('click', closeAreaModal);
+$('#areaModal').addEventListener('click', (e) => {
+  if (e.target === $('#areaModal')) closeAreaModal();
+});
+
+$('#newAreaMetricToggle').addEventListener('change', (e) => {
+  $('#newAreaMetricFields').hidden = !e.target.checked;
+  if (e.target.checked && !$('#newAreaMetricUnit').value.trim()) {
+    $('#newAreaMetricUnit').value = 'min';
+    syncUnitPresetChips();
+  }
+});
+
+$('#unitPresetRow').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-unit-preset]');
+  if (!btn) return;
+  const preset = btn.dataset.unitPreset;
+  $('#newAreaMetricUnit').value = preset;
+  $('#newAreaMetricMode').value = preset === 'kg' ? 'latest' : 'sum';
+  syncUnitPresetChips();
+});
+
+$('#newAreaMetricUnit').addEventListener('input', syncUnitPresetChips);
+
+$('#newAreaName').addEventListener('input', (e) => {
+  if (editingAreaId) return;
+  const val = e.target.value.trim();
+  if (!val) return;
+  const guessed = guessEmoji(val);
+  if (guessed !== '✨') {
+    $('#newAreaIcon').value = guessed;
+    renderer.renderModalPickers(selectedColor);
+  }
+});
+
+$('#emojiGrid').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-pick-emoji]');
+  if (!btn) return;
+  const val = btn.dataset.pickEmoji;
+  $('#newAreaIcon').value = val;
+  const preview = $('#areaIconPreview');
+  if (preview) preview.textContent = safeIcon(val);
+  syncEmojiSelectionInContainer($('#emojiGrid'), val, 'data-pick-emoji');
+});
+
+$('#newAreaIcon').addEventListener('input', (e) => {
+  const val = e.target.value;
+  const preview = $('#areaIconPreview');
+  if (preview) preview.textContent = safeIcon(val);
+  syncEmojiSelectionInContainer($('#emojiGrid'), val, 'data-pick-emoji');
+});
+
+$('#swatchRow').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-pick-color]');
+  if (!btn) return;
+  selectedColor = btn.dataset.pickColor;
+  renderer.renderModalPickers(selectedColor);
+});
+
+$('#areaForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#newAreaName').value.trim();
+  if (!name) return;
+  if (state.areas.some((a) => a.id !== editingAreaId && a.name.toLowerCase() === name.toLowerCase())) {
+    $('#areaFormMsg').textContent = 'You already have a focus area with that name.';
+    return;
+  }
+
+  const metricEnabled = $('#newAreaMetricToggle').checked;
+  const metricUnit = $('#newAreaMetricUnit').value.trim();
+  if (metricEnabled && !metricUnit) {
+    $('#areaFormMsg').textContent = 'Pick a unit preset or type a custom unit (or turn off number tracking).';
+    $('#newAreaMetricUnit').focus();
+    return;
+  }
+
+  const metric = metricEnabled
+    ? {
+        enabled: true,
+        unit: metricUnit,
+        mode: $('#newAreaMetricMode').value === 'latest' ? 'latest' : 'sum',
+        target: $('#newAreaMetricTarget').value ? Number($('#newAreaMetricTarget').value) : null
+      }
+    : { enabled: false, unit: '', mode: 'sum', target: null };
+
+  if (editingAreaId) {
+    const area = state.areas.find((a) => a.id === editingAreaId);
+    if (area) {
+      const normMetric = normalizeMetric(metric, false);
+      area.name = name.slice(0, 40);
+      area.icon = safeIcon($('#newAreaIcon').value);
+      area.color = safeColor(selectedColor);
+      area.description = $('#newAreaDesc').value.trim().slice(0, 160);
+      area.goalDays = Math.max(0, Math.min(7, parseInt($('#newAreaGoal').value, 10) || 0));
+      area.metric = normMetric;
+      area.tracksWeight = Boolean(normMetric.enabled && normalizeUnit(normMetric.unit) === 'kg');
+      saveState();
+      playSoftPop();
+    }
+    closeAreaModal();
+    render();
+    return;
+  }
+
+  createFocusArea({
+    name,
+    icon: $('#newAreaIcon').value,
+    color: selectedColor,
+    description: $('#newAreaDesc').value,
+    goalDays: $('#newAreaGoal').value,
+    metric
+  });
+  pendingSuggestedAreas = [];
+  closeAreaModal();
+  render();
+  if (assistantState === 'idle') setAssistantUI('idle', defaultIdleBubble());
+});
+
 $('#closeDeleteAreaModal').addEventListener('click', closeDeleteAreaModal);
 $('#cancelDeleteArea').addEventListener('click', closeDeleteAreaModal);
 $('#confirmDeleteAreaBtn').addEventListener('click', confirmDeleteArea);
@@ -2856,7 +1603,7 @@ $('#inboxList').addEventListener('change', (e) => {
   render();
 });
 
-// Shared inline edit / delete delegation for Selected Day Log and Detail Log
+// Shared inline edit / delete delegation for Detail Log
 function handleLogClick(e) {
   const delBtn = e.target.closest('[data-del-entry]');
   if (delBtn) {
@@ -3030,7 +1777,7 @@ window.addEventListener('popstate', (e) => {
     closeDeleteAreaModal({ fromPopstate: true });
   }
   if (!$('#settingsModal').hidden && !(st.lumiView === 'modal' && st.modal === 'settings')) {
-    closeSettingsModal({ fromPopstate: true });
+    settings.closeSettingsModal({ fromPopstate: true });
   }
   const targetDetail = st.detail || null;
   if (openAreaId && !targetDetail) {
@@ -3040,204 +1787,21 @@ window.addEventListener('popstate', (e) => {
   }
 });
 
-// Settings Modal & Header Actions
-function syncSoundBtn() {
-  const on = isSoundEnabled();
-  const btn = $('#soundBtn');
-  if (!btn) return;
-  btn.textContent = on ? '🔊' : '🔇';
-  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  btn.title = on ? 'Lazlu sounds: on' : 'Lazlu sounds: muted';
-}
-
-$('#soundBtn').addEventListener('click', () => {
-  const next = !isSoundEnabled();
-  setSoundEnabled(next);
-  syncSoundBtn();
-  if (next) playWakeSound();
-  else silenceLumi();
-});
-$('#themeBtn').addEventListener('click', toggleTheme);
-$('#settingsBtn').addEventListener('click', openSettingsModal);
-$('#closeSettingsModal').addEventListener('click', closeSettingsModal);
-$('#doneSettingsBtn').addEventListener('click', closeSettingsModal);
-$('#settingsModal').addEventListener('click', (e) => {
-  if (e.target === $('#settingsModal')) closeSettingsModal();
-});
-
-$('#saveGeminiKeyBtn').addEventListener('click', () => {
-  const val = $('#geminiKeyInput').value.trim();
-  if (!val) {
-    $('#settingsMsg').textContent = 'Paste a Gemini API key first (free at aistudio.google.com/apikey).';
-    return;
-  }
-  try {
-    localStorage.setItem(GEMINI_KEY_STORAGE, val);
-    $('#geminiKeyInput').value = '';
-    $('#geminiKeyInput').placeholder = 'Gemini key saved — paste a new one to replace';
-    $('#clearGeminiKeyBtn').hidden = false;
-    if (getAiProvider() === 'local') {
-      localStorage.setItem(AI_PROVIDER_STORAGE, 'auto');
-      $('#aiProviderSelect').value = 'auto';
-    }
-    $('#settingsMsg').textContent = 'Gemini API key saved locally in this browser! Lazlu AI is ready.';
-    updateModeTag();
-    updateSettingsAiStatus();
-  } catch (_) {
-    $('#settingsMsg').textContent = 'Could not save key in this browser.';
-  }
-});
-
-$('#clearGeminiKeyBtn').addEventListener('click', () => {
-  try { localStorage.removeItem(GEMINI_KEY_STORAGE); } catch (_) {}
-  $('#geminiKeyInput').placeholder = 'AIza…';
-  $('#clearGeminiKeyBtn').hidden = true;
-  $('#settingsMsg').textContent = 'Gemini API key removed.';
-  updateModeTag();
-  updateSettingsAiStatus();
-});
-
-$('#saveKeyBtn').addEventListener('click', () => {
-  const val = $('#apiKeyInput').value.trim();
-  if (!val) {
-    $('#settingsMsg').textContent = 'Paste an Anthropic API key first.';
-    return;
-  }
-  try {
-    localStorage.setItem(API_KEY_STORAGE, val);
-    $('#apiKeyInput').value = '';
-    $('#apiKeyInput').placeholder = 'Key saved — paste a new one to replace';
-    $('#clearKeyBtn').hidden = false;
-    $('#settingsMsg').textContent = 'Anthropic API key saved locally in this browser.';
-    updateModeTag();
-    updateSettingsAiStatus();
-  } catch (_) {
-    $('#settingsMsg').textContent = 'Could not save key in this browser.';
-  }
-});
-
-$('#clearKeyBtn').addEventListener('click', () => {
-  try { localStorage.removeItem(API_KEY_STORAGE); } catch (_) {}
-  $('#apiKeyInput').placeholder = 'sk-ant-…';
-  $('#clearKeyBtn').hidden = true;
-  $('#settingsMsg').textContent = 'Anthropic API key removed.';
-  updateModeTag();
-  updateSettingsAiStatus();
-});
-
-$('#aiProviderSelect').addEventListener('change', (e) => {
-  const val = e.target.value;
-  try { localStorage.setItem(AI_PROVIDER_STORAGE, val); } catch (_) {}
-  updateModeTag();
-  updateSettingsAiStatus();
-  const active = getActiveAiProvider();
-  if (val === 'gemini' && active !== 'gemini') {
-    $('#settingsMsg').textContent = 'No Gemini key saved yet — Lazlu will keep working in Smart local mode until you add one.';
-  } else if (val === 'anthropic' && active !== 'anthropic') {
-    $('#settingsMsg').textContent = 'No Anthropic key saved yet — Lazlu will keep working in Smart local mode until you add one.';
-  } else {
-    const badge = getProviderDisplayInfo(active, { trialRemaining: getTrialRemaining() }).badge;
-    $('#settingsMsg').textContent = `AI mode updated (${badge}).`;
-  }
-});
-
-$('#voiceLangSelect').addEventListener('change', (e) => {
-  try {
-    if (e.target.value) localStorage.setItem(LANG_STORAGE, e.target.value);
-    else localStorage.removeItem(LANG_STORAGE);
-  } catch (_) {}
-  renderHome();
-});
-
-$('#exportBtn').addEventListener('click', () => {
-  downloadBackup({ fromSettings: true });
-});
-
-$('#saveWarningBackupBtn').addEventListener('click', () => {
-  downloadBackup({ fromSettings: false });
-});
-
-$('#backupReminderBtn').addEventListener('click', () => {
-  downloadBackup({ fromSettings: false });
-});
-
-$('#dismissBackupReminderBtn').addEventListener('click', () => {
-  dismissBackupReminder();
-});
-
-$('#importInput').addEventListener('change', async (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  try {
-    const parsed = JSON.parse(await file.text());
-    if (!parsed || (!Array.isArray(parsed.entries) && !Array.isArray(parsed.areas))) {
-      throw new Error('invalid');
-    }
-    const normalized = normalizeState(parsed, today());
-    const ok = confirm(
-      `Replace your current data (${state.entries.length} entries) with this backup (${normalized.areas.length} areas, ${normalized.entries.length} entries)?`
-    );
-    if (!ok) {
-      e.target.value = '';
-      return;
-    }
-    state = normalized;
-    pendingSuggestedAreas = [];
-    saveState();
-    render();
-    $('#settingsMsg').textContent = 'Backup restored safely.';
-  } catch (_) {
-    $('#settingsMsg').textContent = 'That file does not look like a valid Lazlu backup.';
-  }
-  e.target.value = '';
-});
-
-$('#resetDataBtn').addEventListener('click', () => {
-  const ok = confirm('Clear all focus areas and logged notes from this browser? This cannot be undone unless you downloaded a backup.');
-  if (!ok) return;
-  playUndoSound();
-  state = emptyState();
-  selectedDate = today();
-  activeView = 'today';
-  undoSnapshot = null;
-  pendingSuggestedAreas = [];
-  recentlyUpdatedIds = new Set();
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-    LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
-    localStorage.removeItem(BACKUP_DISMISS_STORAGE);
-    localStorage.removeItem(LAST_ENTRY_TS_STORAGE);
-    saveErrorMessage = null;
-    renderSaveWarning();
-  } catch (_) {}
-  const hadSettingsModal = history.state?.lumiView === 'modal' && history.state?.modal === 'settings';
-  const wasDetailOpen = Boolean(openAreaId);
-  closeSettingsModal({ fromPopstate: true });
-  if (wasDetailOpen) closeDetail({ fromPopstate: true });
-  try {
-    if (hadSettingsModal && wasDetailOpen) history.go(-2);
-    else if (hadSettingsModal || wasDetailOpen) history.back();
-  } catch (_) {}
-  hideBanner();
-  render();
-  setAssistantUI('idle', defaultIdleBubble());
-});
-
 // Escape closes modals or cancels listening
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (userWantsListening || isListening) { cancelListening(); return; }
+  if (voice.isActive()) { voice.cancelListening(); return; }
   if (!$('#areaModal').hidden) closeAreaModal();
   if (!$('#deleteAreaModal').hidden) closeDeleteAreaModal();
-  if (!$('#settingsModal').hidden) closeSettingsModal();
+  if (!$('#settingsModal').hidden) settings.closeSettingsModal();
 });
+
+voice.bindVoiceEvents();
+settings.bindSettingsEvents();
 
 /* ---------------- Init ---------------- */
 
-try {
-  const savedTheme = localStorage.getItem(THEME_STORAGE);
-  if (savedTheme) applyTheme(savedTheme);
-} catch (_) {}
+settings.initSavedTheme();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -3248,7 +1812,7 @@ if (!SpeechRec) {
   $('#typeToggleBtn').hidden = true;
 }
 
-syncSoundBtn();
+settings.syncSoundBtn();
 initLumiMascot($('#assistantCard'));
 setAssistantUI('idle', defaultIdleBubble());
 render();
