@@ -1,5 +1,5 @@
 /**
- * Casper-inspired Lumi mascot animation controller.
+ * Casper-inspired Lazlu mascot animation controller.
  * Drives natural, non-robotic periodic blinking (every 3–5s) and smooth state transitions
  * while strictly honoring `prefers-reduced-motion: reduce`.
  */
@@ -14,7 +14,7 @@ export function prefersReducedMotion() {
 }
 
 /**
- * Starts organic 3–5 second blinking on Lumi's eye elements.
+ * Starts organic 3–5 second blinking on Lazlu's eye elements.
  * Returns a cleanup function.
  */
 export function initLumiMascot(cardEl) {

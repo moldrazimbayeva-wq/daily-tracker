@@ -1,5 +1,5 @@
 /**
- * Lumi Tracker state schema (v4), safe migration from v1/v2/v3,
+ * Lazlu Tracker state schema (v5), safe migration from v1/v2/v3/v4,
  * generic numeric metric helpers, and 1-click Starter Packs.
  */
 

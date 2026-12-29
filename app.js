@@ -969,7 +969,7 @@ function playMoodSound(mood) {
   else playWakeSound();
 }
 
-// When Lumi can't tell chat from an activity, ask instead of dropping the words.
+// When Lazlu can't tell chat from an activity, ask instead of dropping the words.
 function offerToSave(text) {
   const box = document.createElement('div');
   box.id = 'saveOffer';
@@ -991,7 +991,7 @@ function offerToSave(text) {
   $('#assistantBubble').after(box);
 }
 
-// A gentle reaction to sweet words: a copy of Lumi drifts around the screen.
+// A gentle reaction to sweet words: a copy of Lazlu drifts around the screen.
 function flyLumi() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || $('.lumi-flyer')) return;
   const orb = $('#orbBtn');
@@ -2587,7 +2587,7 @@ $('#clearBtn').addEventListener('click', () => {
 });
 $('#undoBtn').addEventListener('click', handleUndo);
 
-// Pressing Enter (without Shift) sends straight to Lumi
+// Pressing Enter (without Shift) sends straight to Lazlu
 $('#say').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();

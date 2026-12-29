@@ -1,8 +1,8 @@
 /**
- * Insights & History module for Lumi Tracker:
+ * Insights & History module for Lazlu Tracker:
  * - Calm 30-day rolling consistency heatmaps (consistency %, zero guilt/broken streaks)
  * - Clean inline SVG numeric trend charts for metric-enabled focus areas
- * - Weekly Lumi Recap (local offline synthesis + optional AI-crafted reflection)
+ * - Weekly Lazlu Recap (local offline synthesis + optional AI-crafted reflection)
  */
 
 import { parseDateKeyLocal, shiftDateKey } from './parser.js';
@@ -94,7 +94,7 @@ export function computeAreaNumericSeries(area, state, todayKey, windowDays = 30)
 }
 
 /**
- * Computes grounded, anti-guilt 7-day summary metrics for Weekly Lumi Recap.
+ * Computes grounded, anti-guilt 7-day summary metrics for Weekly Lazlu Recap.
  */
 export function buildWeeklyRecapStats(state, todayKey, locale = 'en-GB') {
   const days = [];
@@ -159,7 +159,7 @@ export function buildWeeklyRecapStats(state, todayKey, locale = 'en-GB') {
 }
 
 /**
- * Generates a warm, grounded, strictly anti-guilt Weekly Lumi Recap offline.
+ * Generates a warm, grounded, strictly anti-guilt Weekly Lazlu Recap offline.
  */
 export function composeLocalWeeklyRecap(stats) {
   if (!stats || (stats.activeDayCount === 0 && stats.totalEntries === 0)) {

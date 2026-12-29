@@ -1453,7 +1453,7 @@ export async function parseTranscriptWithAI(transcript, areas, existingTodayEntr
   return parseAiOperations(rawText, areas, existingTodayEntries);
 }
 
-/* ---------------- Lumi Companion Chat, Compliments & Multilingual Brain ---------------- */
+/* ---------------- Lazlu Companion Chat, Compliments & Multilingual Brain ---------------- */
 
 const KAZAKH_CHAR_RE = /[әғқңөұүһі]/iu;
 const CYRILLIC_RE = /[\u0400-\u04FF]/u;
@@ -1982,7 +1982,7 @@ export function hasTaskIntent(transcript, areas = [], existingTodayEntries = [])
     }
   }
 
-  // 4. Direct match against one of the user's custom Focus Areas (not just chatting about Lumi)
+  // 4. Direct match against one of the user's custom Focus Areas (not just chatting about Lazlu)
   const areaHit = matchArea(stripped, areas);
   if (areaHit.score >= 3 && !COMPLIMENT_RE.test(stripped) && !HOW_ARE_YOU_RE.test(stripped) && !IDENTITY_HELP_RE.test(stripped)) {
     return true;
@@ -1993,7 +1993,7 @@ export function hasTaskIntent(transcript, areas = [], existingTodayEntries = [])
 
 /**
  * Removes pure conversational/compliment/feeling clauses from a mixed message
- * (e.g., "You are so cute Lumi! I did fitness for 1 hour" -> "I did fitness for 1 hour")
+ * (e.g., "You are so cute Lazlu! I did fitness for 1 hour" -> "I did fitness for 1 hour")
  * so compliments or pure mood notes never leak into Other / Inbox alongside real tasks.
  */
 export function extractTaskPortion(transcript, areas = [], existingTodayEntries = []) {
@@ -2021,7 +2021,7 @@ export function extractTaskPortion(transcript, areas = [], existingTodayEntries 
 /**
  * Detects playful companion interactions, emotions, questions, and casual chat.
  * Companion-first: ONLY lets real tasks (hasTaskIntent) create tracker operations;
- * pure words, compliments, feelings, and questions get warm emotional Lumi replies!
+ * pure words, compliments, feelings, and questions get warm emotional Lazlu replies!
  */
 export function detectCompanionIntent(transcript, areas = [], existingTodayEntries = []) {
   const { text: stripped } = stripTriggerWord(transcript);
@@ -2043,7 +2043,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
     };
   }
 
-  // 2. Playfully calling Lumi's name ("Lumi Lumi!", "My Lumi!")
+  // 2. Playfully calling Lazlu's name ("Lazlu Lazlu!", "My Lazlu!")
   if (CALL_LUMI_ONLY_RE.test(stripped)) {
     return {
       isCompanionOnly: true,
@@ -2090,7 +2090,7 @@ export function detectCompanionIntent(transcript, areas = [], existingTodayEntri
     };
   }
 
-  // 6. "How are you Lumi?"
+  // 6. "How are you Lazlu?"
   if (HOW_ARE_YOU_RE.test(stripped)) {
     return {
       isCompanionOnly: !isTask,

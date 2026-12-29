@@ -1,5 +1,5 @@
 /**
- * Gentle, whimsical Web Audio sound synthesizer for Lumi.
+ * Gentle, whimsical Web Audio sound synthesizer for Lazlu.
  * Zero external audio files — works 100% offline with soft chimes & bubbly companion tones.
  */
 
@@ -67,7 +67,7 @@ function playTone(ctx, {
 }
 
 /**
- * Cute friendly "oo-oop!" wake-up chirp when Lumi starts listening.
+ * Cute friendly "oo-oop!" wake-up chirp when Lazlu starts listening.
  */
 export function playWakeSound() {
   try {
@@ -80,7 +80,7 @@ export function playWakeSound() {
 }
 
 /**
- * Soft bubbly pop when tapping Lumi to pause/stop.
+ * Soft bubbly pop when tapping Lazlu to pause/stop.
  */
 export function playSoftPop() {
   try {
@@ -91,7 +91,7 @@ export function playSoftPop() {
 }
 
 /**
- * Playful twinkling sparkle flutter while Lumi tidies and sorts.
+ * Playful twinkling sparkle flutter while Lazlu tidies and sorts.
  */
 export function playTidySound() {
   try {
@@ -106,7 +106,7 @@ export function playTidySound() {
 }
 
 /**
- * Magical uplifting Casper-like floating chime when Lumi finishes sorting & flies up!
+ * Magical uplifting Casper-like floating chime when Lazlu finishes sorting & flies up!
  */
 export function playSortedChime() {
   try {
@@ -147,7 +147,7 @@ export function playUndoSound() {
 }
 
 /**
- * Playful shy giggle-chime when Lumi blushes rosy pink/red!
+ * Playful shy giggle-chime when Lazlu blushes rosy pink/red!
  */
 export function playBlushSound() {
   try {
@@ -166,7 +166,7 @@ export function playBlushSound() {
 }
 
 /**
- * Playful sparkling twinkle arpeggio when Lumi spins with joy!
+ * Playful sparkling twinkle arpeggio when Lazlu spins with joy!
  */
 export function playJoySound() {
   try {
@@ -181,7 +181,7 @@ export function playJoySound() {
 }
 
 /**
- * Soft, warm lullaby chord when Lumi comforts you on a tiring or tough day.
+ * Soft, warm lullaby chord when Lazlu comforts you on a tiring or tough day.
  */
 export function playComfortSound() {
   try {
@@ -202,7 +202,7 @@ export function stopLumiSpeech() {
 }
 
 /**
- * Speaks Lumi's reply aloud in a sweet, gentle companion voice matching the user's language.
+ * Speaks Lazlu's reply aloud in a sweet, gentle companion voice matching the user's language.
  */
 export function speakLumiReply(text, langCode = 'en-US', { onStart, onEnd } = {}) {
   try {

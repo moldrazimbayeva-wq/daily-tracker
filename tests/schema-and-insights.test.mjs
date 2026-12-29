@@ -86,7 +86,7 @@ test('starter packs contain clean, valid focus area presets', () => {
   }
 });
 
-test('30-day rolling consistency heatmap, numeric trends, and anti-guilt Weekly Lumi Recap work accurately', () => {
+test('30-day rolling consistency heatmap, numeric trends, and anti-guilt Weekly Lazlu Recap work accurately', () => {
   const state = normalizeState({
     areas: [
       { id: 'a_move', icon: '🏃', name: 'Movement', color: '#0f766e', goalDays: 3, metric: { enabled: true, unit: 'min', mode: 'sum', target: 30 } },

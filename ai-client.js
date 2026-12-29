@@ -1,5 +1,5 @@
 /**
- * Clean AI client abstraction for Lumi Tracker.
+ * Clean AI client abstraction for Lazlu Tracker.
  * Supports:
  *  1. Optional public Trial Proxy endpoint (e.g., Cloudflare Worker giving new visitors ~15 free AI logs)
  *  2. BYOK Gemini (free tier)
@@ -17,7 +17,7 @@ import {
 
 /**
  * Optional public Cloudflare Worker proxy URL.
- * Leave empty ('') until a worker is deployed; Lumi will fall back smoothly to BYOK or Local mode.
+ * Leave empty ('') until a worker is deployed; Lazlu will fall back smoothly to BYOK or Local mode.
  * Can also be overridden at runtime via `window.LUMI_PROXY_ENDPOINT` or localStorage `lumi-proxy-endpoint`.
  */
 export const DEFAULT_PROXY_ENDPOINT = '';
@@ -163,7 +163,7 @@ export async function callTrialProxy(prompt, {
 }
 
 /**
- * Low-level text generation helper shared by companion chat and Weekly Lumi Recap.
+ * Low-level text generation helper shared by companion chat and Weekly Lazlu Recap.
  */
 async function generateTextWithGemini(prompt, apiKey, { jsonMode = false, maxTokens = 1024, fetchImpl = fetch } = {}) {
   let lastErr = null;
@@ -277,7 +277,7 @@ export async function askLumiUnified({
 }
 
 /**
- * Optional AI-enhanced Weekly Lumi Reflection.
+ * Optional AI-enhanced Weekly Lazlu Reflection.
  * Returns a gentle 3–5 sentence reflection string, or null in Local mode / on failure.
  */
 export async function generateWeeklyRecapWithAI({

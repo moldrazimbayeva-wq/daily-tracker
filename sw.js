@@ -11,7 +11,6 @@ const PRECACHE_ASSETS = [
   'mascot.js',
   'sounds.js',
   'manifest.json',
-  'manifest.webmanifest',
   'icon.svg',
   'icon-192.png',
   'icon-512.png'

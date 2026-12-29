@@ -640,7 +640,7 @@ select:focus-visible {
   animation: trailRise 1.35s ease-out 0.18s forwards;
 }
 
-/* Gentle talking mouth while Lumi speaks aloud */
+/* Gentle talking mouth while Lazlu speaks aloud */
 .lumi-mouth-talk {
   opacity: 0;
   transform-origin: 50px 55px;
@@ -729,7 +729,7 @@ select:focus-visible {
   color: #e0e7ff;
 }
 
-/* Speech Bubble above centered Lumi */
+/* Speech Bubble above centered Lazlu */
 .speech-bubble {
   position: relative;
   display: inline-block;
@@ -1883,7 +1883,7 @@ body.det #detail {
   color: var(--ac-hover);
 }
 
-/* Section highlight when Lumi just tucked an activity in */
+/* Section highlight when Lazlu just tucked an activity in */
 .area-card.lumi-landed {
   animation: lumiCardLand 1.4s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -1894,7 +1894,7 @@ body.det #detail {
   100% { transform: scale(1); box-shadow: var(--shadow-sm); }
 }
 
-/* Keyframes — Calm 60fps Casper-inspired Lumi motion */
+/* Keyframes — Calm 60fps Casper-inspired Lazlu motion */
 @keyframes lumiSwipeIn {
   0% { opacity: 0; transform: translate(-24px, 10px) rotate(-8deg) scale(0.86); }
   65% { opacity: 1; transform: translate(3px, -4px) rotate(3deg) scale(1.02); }
