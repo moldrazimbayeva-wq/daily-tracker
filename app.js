@@ -3132,9 +3132,9 @@ $('#aiProviderSelect').addEventListener('change', (e) => {
   updateSettingsAiStatus();
   const active = getActiveAiProvider();
   if (val === 'gemini' && active !== 'gemini') {
-    $('#settingsMsg').textContent = 'Paste a free Gemini API key below to activate Gemini AI.';
+    $('#settingsMsg').textContent = 'No Gemini key saved yet — Lazlu will keep working in Smart local mode until you add one.';
   } else if (val === 'anthropic' && active !== 'anthropic') {
-    $('#settingsMsg').textContent = 'Paste an Anthropic API key below to activate Claude AI.';
+    $('#settingsMsg').textContent = 'No Anthropic key saved yet — Lazlu will keep working in Smart local mode until you add one.';
   } else {
     const badge = getProviderDisplayInfo(active, { trialRemaining: getTrialRemaining() }).badge;
     $('#settingsMsg').textContent = `AI mode updated (${badge}).`;

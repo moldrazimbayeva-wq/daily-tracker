@@ -2863,6 +2863,21 @@ body.det #detail {
   margin-bottom: 14px;
 }
 
+.settings-tip-box {
+  background: var(--surface-alt);
+  color: var(--mut);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.48;
+  margin-bottom: 14px;
+}
+
+.settings-tip-box strong {
+  color: var(--tx);
+}
+
 /* ---------------- Insights / History View (30-Day Heatmap, Trends & Weekly Recap) ---------------- */
 .insights-stack {
   display: flex;

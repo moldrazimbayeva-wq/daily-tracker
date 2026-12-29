@@ -582,12 +582,16 @@
         </div>
       </div>
 
+      <div class="settings-tip-box" id="aiKeySafetyTip">
+        <strong>API keys are optional</strong> — Lazlu works fully without them in Smart local mode. If you add a key, use one with a spending limit in your provider account and do not save it on shared or public devices.
+      </div>
+
       <div class="form-group">
-        <label for="geminiKeyInput">Gemini API key <span class="badge-free">Free tier</span></label>
+        <label for="geminiKeyInput">Gemini API key <span class="sub">(optional)</span> <span class="badge-free">Free tier</span></label>
         <div class="sub">
-          Free AI for transcript cleanup, temporal dates, numeric extraction &amp; warm multilingual replies. Get a free key at
+          Optional key for AI transcript cleanup, temporal dates, numeric extraction &amp; multilingual replies. Create a key at
           <a class="inline-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.
-          Stored in this browser only.
+          Saved in this browser only.
         </div>
         <div class="form-row" style="margin-top: 4px;">
           <input class="field" id="geminiKeyInput" type="password" autocomplete="off" placeholder="AIza…" style="flex: 1;">
@@ -598,7 +602,7 @@
 
       <div class="form-group">
         <label for="apiKeyInput">Anthropic API key <span class="sub">(optional)</span></label>
-        <div class="sub">Optional alternative to use Claude AI instead of Gemini. Stored in this browser only.</div>
+        <div class="sub">Optional alternative to use Claude AI instead of Gemini. Saved in this browser only.</div>
         <div class="form-row" style="margin-top: 4px;">
           <input class="field" id="apiKeyInput" type="password" autocomplete="off" placeholder="sk-ant-…" style="flex: 1;">
           <button class="btn sm" id="saveKeyBtn" type="button">Save</button>
