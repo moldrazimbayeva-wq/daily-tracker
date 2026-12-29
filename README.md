@@ -1,6 +1,6 @@
 # Lazlu Tracker
 
-A calm, voice-first, anti-guilt daily habit tracker powered by **Lazlu** — a gentle, Casper-inspired floating companion that keeps your days private on your device.
+A calm, voice-first, anti-guilt daily habit tracker powered by **Lazlu** — a gentle, Casper-inspired floating companion that stores your days locally in your browser with no Lazlu server.
 
 ## Highlights
 
@@ -10,7 +10,13 @@ A calm, voice-first, anti-guilt daily habit tracker powered by **Lazlu** — a g
 - **Date Navigation & Temporal Speech**: Browse or backfill past days (`< Yesterday | Today >` + date picker) or simply say *"Yesterday I forgot to log my workout"* or *"Last night I read 20 pages"* and Lazlu routes entries to the exact calendar date.
 - **Quiet Energy & Anti-Guilt Psychology**: Subtle daily energy tags (`Low` / `Steady` / `High`) that can be tapped or inferred naturally from speech, with zero punishing streaks or shame copy.
 - **30-Day Consistency & Weekly Lazlu Recap**: Dedicated **Insights** tab with 30-day rolling consistency heatmaps, 30-day numeric trend charts, and a gentle **Weekly Lazlu Recap** (works offline locally and upgrades automatically when AI is active).
-- **Flexible AI Architecture & Privacy**: Tappable AI mode indicator (`Local`, `Gemini`, `Claude`, or optional `Trial AI` Cloudflare Worker proxy), 100% browser-local storage with automatic v1–v4 migration, JSON backup/restore, multi-language voice capture, and installable offline-first PWA.
+- **Local-First Storage & Optional AI**: Works completely offline in Smart local mode with browser-local storage, automatic v1–v5 migration, JSON backup/restore, multi-language voice capture, and installable PWA support — plus optional Gemini or Anthropic Claude AI if you choose to add your own key.
+
+## Privacy
+
+- **Local storage**: Your focus areas, notes, reminders, and settings are stored only in your browser (`localStorage`). Lazlu has no backend server and never collects your data.
+- **Voice input**: Speech recognition is handled by your browser. Some browsers send voice audio to an online speech service to transcribe it into text. If you prefer to stay fully offline, you can type instead at any time.
+- **Optional AI**: AI is optional and off by default unless you add an API key (or configure a proxy). When AI is on, the text you speak or type — along with your focus area names and recent notes needed for sorting or weekly recaps — is sent directly from your browser to Google (Gemini) or Anthropic (Claude). In Smart local mode, no text is sent to any AI service.
 
 ## Run locally
 

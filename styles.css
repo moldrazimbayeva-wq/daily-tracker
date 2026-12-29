@@ -897,6 +897,19 @@ select:focus-visible {
   border-top: 1px solid var(--bd);
 }
 
+.privacy-note {
+  margin: 8px 2px 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--mut);
+  text-align: center;
+}
+
+.privacy-inline-note {
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
 .text-link-btn {
   border: 0;
   background: transparent;

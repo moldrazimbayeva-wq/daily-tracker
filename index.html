@@ -315,6 +315,10 @@
           </div>
         </div>
 
+        <p class="privacy-note" id="micPrivacyNote">
+          Some browsers send voice audio to an online speech service. When AI is on, your text is sent to Google or Anthropic.
+        </p>
+
         <!-- Compact collapsible typing & edit drawer -->
         <div class="type-drawer" id="typeDrawer" hidden>
           <div class="transcript-box">
@@ -559,6 +563,9 @@
           <option value="anthropic">Anthropic Claude</option>
           <option value="local">Smart local only (100% offline)</option>
         </select>
+        <div class="sub privacy-inline-note" id="aiPrivacyNote">
+          When AI is on, the text you speak or type (plus your focus area names and recent notes used for sorting or recaps) is sent to Google (Gemini) or Anthropic (Claude). In Smart local mode, nothing leaves your browser.
+        </div>
       </div>
 
       <div class="form-group">
@@ -598,6 +605,9 @@
           <option value="fr-FR">Français</option>
           <option value="it-IT">Italiano</option>
         </select>
+        <div class="sub privacy-inline-note" id="voicePrivacyNote">
+          Voice input uses your browser's speech recognition. Some browsers send voice audio to an online service to turn it into text; typing works fully offline.
+        </div>
       </div>
 
       <hr class="settings-divider">
